@@ -84,6 +84,8 @@ elseif(APPLE)
     set_target_properties(MS2000R_Shim PROPERTIES CXX_VISIBILITY_PRESET hidden PREFIX "" SUFFIX "" OUTPUT_NAME MS2000R_shim)
     target_link_libraries(MS2000R_Shim PRIVATE "-framework CoreFoundation")
     add_dependencies(MS2000R_Shim MS2000R_VST_VST3)
+    # Relink the shim when the engine changes, else its POST_BUILD never copies a rebuilt engine.
+    set_property(TARGET MS2000R_Shim APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:MS2000R_VST_VST3>)
     set(MS2K_MULTI ${CMAKE_BINARY_DIR}/VST3_multi/MS2000R.vst3)
     add_custom_command(TARGET MS2000R_Shim POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${MS2K_MULTI}
@@ -92,7 +94,8 @@ elseif(APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:MS2000R_Shim> ${MS2K_MULTI}/Contents/MacOS/MS2000R
         COMMAND xattr -cr ${MS2K_MULTI}
         COMMAND codesign --force --sign - ${MS2K_MULTI}/Contents/Resources/MS2000R_engine
-        COMMAND codesign --force --sign - ${MS2K_MULTI})
+        COMMAND codesign --force --sign - ${MS2K_MULTI}
+        COMMAND sh ${PROJECT_SOURCE_DIR}/cmake/macos/prep.sh ${MS2K_MULTI})
 
     # ... and the Audio Unit the same way (shim/ms2k_au_shim.cpp). Result: build_vst/AU_multi/MS2000R.component
     add_library(MS2000R_AUShim MODULE shim/ms2k_au_shim.cpp)
@@ -100,6 +103,7 @@ elseif(APPLE)
     set_target_properties(MS2000R_AUShim PROPERTIES CXX_VISIBILITY_PRESET hidden PREFIX "" SUFFIX "" OUTPUT_NAME MS2000R_au_shim)
     target_link_libraries(MS2000R_AUShim PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
     add_dependencies(MS2000R_AUShim MS2000R_VST_AU)
+    set_property(TARGET MS2000R_AUShim APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:MS2000R_VST_AU>)
     set(MS2K_AU_MULTI ${CMAKE_BINARY_DIR}/AU_multi/MS2000R.component)
     add_custom_command(TARGET MS2000R_AUShim POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${MS2K_AU_MULTI}
@@ -109,5 +113,6 @@ elseif(APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:MS2000R_AUShim> ${MS2K_AU_MULTI}/Contents/MacOS/MS2000R
         COMMAND xattr -cr ${MS2K_AU_MULTI}
         COMMAND codesign --force --sign - ${MS2K_AU_MULTI}/Contents/Resources/MS2000R_engine
-        COMMAND codesign --force --sign - ${MS2K_AU_MULTI})
+        COMMAND codesign --force --sign - ${MS2K_AU_MULTI}
+        COMMAND sh ${PROJECT_SOURCE_DIR}/cmake/macos/prep.sh ${MS2K_AU_MULTI})
 endif()

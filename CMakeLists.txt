@@ -53,6 +53,10 @@ if(WIN32)
 endif()
 
 # DSP56300 submodule
+# The patched dsp56300 sources include <intrin.h> (MSVC only); give GCC/Clang a stand-in.
+if(NOT MSVC)
+    include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/compat)
+endif()
 add_subdirectory(external/dsp56300 ${CMAKE_CURRENT_BINARY_DIR}/dsp56300)
 
 # LINUX-1: GCC/Clang warnings for this project's own code only. Set after add_subdirectory so the
@@ -358,6 +362,7 @@ elseif(APPLE)
             COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/Info.plist" "${MS2K_APP}/Contents/Info.plist"
             COMMAND xattr -cr "${MS2K_APP}"   # codesign refuses extended attributes ("detritus")
             COMMAND codesign --force --sign - "${MS2K_APP}"
+            COMMAND sh "${CMAKE_SOURCE_DIR}/cmake/macos/prep.sh" "${MS2K_APP}"
             DEPENDS ms2000_emulator
             COMMENT "Assembling MS2000R.app")
     else()

@@ -24,7 +24,10 @@
 #else
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
+#include <signal.h>
 #include <unistd.h>
+#include <cerrno>
+#include <cstdlib>
 #include <filesystem>
 #endif
 #include <atomic>
@@ -154,12 +157,26 @@ PathStr tempDir()
     return d;
 }
 
-// copies left behind by a host that did not call bundleExit
+// engine_<pid>_<n>: true while ANOTHER process <pid> runs - its copy may be between copy and dlopen. This
+// process's own leftovers (a reload restarts the numbering) go, as before: a mapped file survives the unlink.
+bool ownerAlive(const std::string& name)
+{
+    const char* p = name.c_str() + 7;   // after "engine_"
+    char* end = nullptr;
+    const long pid = std::strtol(p, &end, 10);
+    if (end == p || *end != '_' || pid <= 0 || pid == long(getpid())) return false;
+    return kill(pid_t(pid), 0) == 0 || errno == EPERM;
+}
+
+// copies left behind by a host that did not call bundleExit. Not those of a running process: unlike Windows,
+// macOS lets a file be deleted between another host's copy and its dlopen, and that instance would not load.
 void cleanStaleCopies()
 {
     std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(tempDir(), ec))
-        if (e.path().filename().string().rfind("engine_", 0) == 0) std::filesystem::remove(e.path(), ec);
+    for (const auto& e : std::filesystem::directory_iterator(tempDir(), ec)) {
+        const auto name = e.path().filename().string();
+        if (name.rfind("engine_", 0) == 0 && !ownerAlive(name)) std::filesystem::remove(e.path(), ec);
+    }
 }
 
 void* symbol(ModuleHandle m, const char* name) { return dlsym(m, name); }
