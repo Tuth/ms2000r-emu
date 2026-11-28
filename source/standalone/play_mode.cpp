@@ -72,7 +72,8 @@ int runPlayMode(Ms2kRunner& R, const PlayOptions& o)
 
     // PANEL-IO / PWR-SW-1: the panel as it stands before the firmware first reads it.
     dsp->enableAudioRing(true);
-    for (unsigned m = 0; m < 4; ++m) for (unsigned x = 0; x < 8; ++x) R.getEmulator().setPanelKnob(m, x, 512);
+    if (!MS2000::ms2kModelK())   // the microKORG keeps its own defaults (kAdcDefaults: mod wheel at 0, battery OK)
+        for (unsigned m = 0; m < 4; ++m) for (unsigned x = 0; x < 8; ++x) R.getEmulator().setPanelKnob(m, x, 512);
 
     HostMidiOut midiOut;
     if (!o.midiOut.empty()) {

@@ -36,6 +36,12 @@
 #include <string>
 #include <vector>
 
+// MULTI-MODEL: the plugin this loader fronts (CMake ms2k_add_multi: its PRODUCT_NAME) - its engine file, its temp
+// folder and the variable naming its binary carry the name, so an MS2000R and a microKORG loader never share them.
+#ifndef MS2K_SHIM_NAME
+#define MS2K_SHIM_NAME "MS2000R"
+#endif
+
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -91,13 +97,13 @@ std::wstring parentDir(const std::wstring& p)
 }
 
 // <bundle>\Contents\x86_64-win\MS2000R.vst3 -> <bundle>\Contents\Resources\MS2000R_engine.dll
-std::wstring enginePath() { return parentDir(parentDir(modulePath())) + L"\\Resources\\MS2000R_engine.dll"; }
+std::wstring enginePath() { return parentDir(parentDir(modulePath())) + L"\\Resources\\" MS2K_SHIM_NAME "_engine.dll"; }
 
 std::wstring tempDir()
 {
     wchar_t buf[MAX_PATH] = {};
     GetTempPathW(MAX_PATH, buf);
-    std::wstring d = std::wstring(buf) + L"MS2000R_engines";
+    std::wstring d = std::wstring(buf) + L"" MS2K_SHIM_NAME "_engines";
     CreateDirectoryW(d.c_str(), nullptr);
     return d;
 }
@@ -121,8 +127,8 @@ void callExit(ModuleHandle m) { if (auto exitDll = reinterpret_cast<InitExitProc
 ModuleHandle openModule(const PathStr& p) { return LoadLibraryExW(p.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH); }
 void setBinaryEnv(const PathStr& self)
 {
-    SetEnvironmentVariableW(L"MS2K_PLUGIN_BINARY", self.c_str());
-    _wputenv_s(L"MS2K_PLUGIN_BINARY", self.c_str());
+    SetEnvironmentVariableW(L"MS2K_PLUGIN_BINARY_" MS2K_SHIM_NAME, self.c_str());
+    _wputenv_s(L"MS2K_PLUGIN_BINARY_" MS2K_SHIM_NAME, self.c_str());
 }
 PathStr copyPath(unsigned n) { return tempDir() + L"\\engine_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(n) + L".dll"; }
 bool copyEngine(const PathStr& from, const PathStr& to) { return CopyFileW(from.c_str(), to.c_str(), FALSE) != 0; }
@@ -142,14 +148,14 @@ PathStr parentDir(const PathStr& p)
 }
 
 // <bundle>/Contents/MacOS/MS2000R -> <bundle>/Contents/Resources/MS2000R_engine
-PathStr enginePath() { return parentDir(parentDir(modulePath())) + "/Resources/MS2000R_engine"; }
+PathStr enginePath() { return parentDir(parentDir(modulePath())) + "/Resources/" MS2K_SHIM_NAME "_engine"; }
 
 PathStr tempDir()
 {
     const char* t = std::getenv("TMPDIR");
     PathStr d = PathStr(t && *t ? t : "/tmp/");
     if (d.back() != '/') d += '/';
-    d += "MS2000R_engines";
+    d += MS2K_SHIM_NAME "_engines";
     std::error_code ec; std::filesystem::create_directories(d, ec);
     return d;
 }
@@ -169,7 +175,7 @@ typedef bool (*BundleEntryProc)(CFBundleRef);
 bool callInit(ModuleHandle m) { auto f = reinterpret_cast<BundleEntryProc>(symbol(m, "bundleEntry")); return !f || f(g_bundle); }
 void callExit(ModuleHandle m) { if (auto f = reinterpret_cast<InitExitProc>(symbol(m, "bundleExit"))) f(); }
 ModuleHandle openModule(const PathStr& p) { return dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL); }
-void setBinaryEnv(const PathStr& self) { setenv("MS2K_PLUGIN_BINARY", self.c_str(), 1); }
+void setBinaryEnv(const PathStr& self) { setenv("MS2K_PLUGIN_BINARY_" MS2K_SHIM_NAME, self.c_str(), 1); }
 PathStr copyPath(unsigned n) { return tempDir() + "/engine_" + std::to_string(getpid()) + "_" + std::to_string(n); }
 bool copyEngine(const PathStr& from, const PathStr& to)
 {

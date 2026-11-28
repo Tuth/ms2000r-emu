@@ -202,7 +202,7 @@ Ms2kEditor::Ms2kEditor(Ms2kProcessor& p) : AudioProcessorEditor(p), m_proc(p)
     m_mic2.onClick = [this] { m_proc.mic2 = m_mic2.getToggleState(); m_proc.userInputs(); m_proc.endUserEdits(); m_proc.saveGlobalSettings(); };
     m_dac20.onClick = [this] { m_proc.dac20 = m_dac20.getToggleState(); m_proc.applyDac(); m_proc.saveGlobalSettings(); };
     m_syxLoad.onClick = [this] {
-        m_chooser = std::make_unique<juce::FileChooser>("Load a .syx into the MS2000R", juce::File(), "*.syx");
+        m_chooser = std::make_unique<juce::FileChooser>("Load a .syx into the " MS2K_PLUGIN_NAME, juce::File(), "*.syx");
         m_chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
             const auto f = fc.getResult();
             if (f.existsAsFile()) m_proc.syx().startImport(f.getFullPathName().toStdString());
@@ -243,7 +243,7 @@ Ms2kEditor::Ms2kEditor(Ms2kProcessor& p) : AudioProcessorEditor(p), m_proc(p)
     const int w = m_proc.editorW >= 700 ? m_proc.editorW : m_proc.editorWDefault >= 700 ? m_proc.editorWDefault : 1400;
     setResizable(true, true);
     setResizeLimits(700, 380, 3840, 2160);
-    setSize(w, int(std::lround(w * VPanel::kH / VPanel::kW)) + kTabH);
+    setSize(w, int(std::lround(w * VPanel::panelH() / VPanel::panelW())) + kTabH);
     showTab(m_proc.editorTab >= 0 && m_proc.editorTab <= 2 ? m_proc.editorTab : 0);
     if (const char* e = std::getenv("MS2K_EDITORSHOT"); e && *e) { m_shotPath = e; m_testTick = 0; showTab(0); }
     if (const char* e = std::getenv("MS2K_EDITORTEST"); e && *e) m_testMode = e;
@@ -265,6 +265,9 @@ void Ms2kEditor::setupIo()
     m_io.lit = m_lit; m_io.shown = m_shown; m_io.knobs = m_proc.knobs;
     m_io.volume = &m_proc.volume; m_io.in1 = &m_proc.in1; m_io.in2 = &m_proc.in2;
     m_io.sw = [this](unsigned c, unsigned r, bool d) { if (m_demoPhase == 0) m_proc.userKey(c, r, d); };   // AUTOMATION-1
+    std::copy(m_proc.dial, m_proc.dial + 3, m_io.dial);   // microKORG
+    m_io.rotary = [this](unsigned out, unsigned pos) { m_proc.setDial(out, pos); };
+    m_io.keyboard = [this](unsigned k, bool down, float gap) { m_proc.keyboardKey(k, down, gap); };
     m_io.knob = [this](unsigned m, unsigned x, uint16_t v) { m_proc.userKnob(m, x, v); m_lastMoved = int(m * 8 + x); m_lastMoveMs = juce::Time::getMillisecondCounter(); };
 }
 
@@ -284,8 +287,8 @@ void Ms2kEditor::showTab(int t)
 juce::Rectangle<float> Ms2kEditor::panelArea() const
 {
     const auto a = getLocalBounds().withTrimmedTop(kTabH).toFloat();
-    const float s = juce::jmin(a.getWidth() / VPanel::kW, a.getHeight() / VPanel::kH);
-    return { a.getX() + (a.getWidth() - VPanel::kW * s) * 0.5f, a.getY(), VPanel::kW * s, VPanel::kH * s };
+    const float s = juce::jmin(a.getWidth() / VPanel::panelW(), a.getHeight() / VPanel::panelH());
+    return { a.getX() + (a.getWidth() - VPanel::panelW() * s) * 0.5f, a.getY(), VPanel::panelW() * s, VPanel::panelH() * s };
 }
 
 void Ms2kEditor::resized()
@@ -368,13 +371,22 @@ void Ms2kEditor::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWhee
 void Ms2kEditor::testClick(float px, float py, bool shift)
 {
     const auto pa = panelArea();
-    const float s = pa.getWidth() / VPanel::kW;
+    const float s = pa.getWidth() / VPanel::panelW();
     m_mouse.pos = VPanel::V2(pa.getX() + px * s, pa.getY() + py * s); m_mouse.inside = true;
     m_mouse.btn = true; m_mouse.press = true; m_mouse.shift = shift; m_mouse.active.clear();
     runInput();
     m_mouse.btn = false; m_mouse.active.clear();
     runInput();
     m_mouse.inside = false;
+}
+
+void Ms2kEditor::testMouse(float px, float py, bool down)
+{
+    const auto pa = panelArea();
+    const float s = pa.getWidth() / VPanel::panelW();
+    m_mouse.pos = VPanel::V2(pa.getX() + px * s, pa.getY() + py * s); m_mouse.inside = down;
+    m_mouse.btn = down; m_mouse.press = down; m_mouse.shift = false; m_mouse.active.clear();
+    runInput();
 }
 
 // ---- the timer: LEDs, LCD, demo keys ----
@@ -388,7 +400,7 @@ void Ms2kEditor::timerCallback()
         if (m_testTick == 60) {   // LCD-DOTS-1: MS2K_EDITORSHOT_W=<width> takes the shot at another editor width
             const char* sw = std::getenv("MS2K_EDITORSHOT_W");
             const int w = juce::jlimit(700, 3840, sw && *sw ? std::atoi(sw) : 1400);
-            setSize(w, int(std::lround(float(w) * VPanel::kH / VPanel::kW)) + kTabH);
+            setSize(w, int(std::lround(float(w) * VPanel::panelH() / VPanel::panelW())) + kTabH);
         }
         if (m_testMode == "follow" && m_proc.runner()) {   // the firmware's pot -> value, read back from the edit buffer
             auto cut = [&] { return unsigned(m_proc.runner()->getEmulator().peekExternal(MS2000::kEditBufferAddr + 58)); };
@@ -403,6 +415,15 @@ void Ms2kEditor::timerCallback()
             if (m_testTick == 120) testClick(258.0f, 855.0f, true);                   // pad 1
             if (m_testTick == 130) testClick(258.0f + 101.33f * 4, 855.0f, true);     // pad 5
             if (m_testTick == 140) testClick(1745.0f, 395.0f, true);                  // EXIT
+        }
+        if (m_testMode == "mk") {   // microKORG (MS2K_MODEL=K): a pad, a dial position and a key through the input pass
+            const float PI = 3.14159265f, a = PI * (1.5f - 0.625f + 1.25f * 2.0f / 7.0f);   // dialK's angle of position 3 of 8
+            if (m_testTick == 100) testClick(1070.0f + 96.0f * 2, 390.0f, true);        // pad 3, latched (held)
+            if (m_testTick == 110) testClick(1070.0f + 96.0f * 2, 390.0f, true);        // ... and let go
+            if (m_testTick == 120) testClick(545.0f + std::cos(a) * 68.0f - 22.0f, 160.0f + std::sin(a) * 68.0f, false);   // BANK SELECT 3 (its name's hit box)
+            if (m_testTick == 160) testClick(1160.0f, 160.0f - 64.0f, false);           // EDIT SELECT 1: FILTER (the top position)
+            if (m_testTick == 140) testMouse(180.0f + 73.18f * 7 + 36.0f, 820.0f, true);  // middle C, front band (3 ms gap)
+            if (m_testTick == 150) testMouse(180.0f + 73.18f * 7 + 36.0f, 820.0f, false);
         }
         if (m_testTick == 180) {
             const float sc = juce::jmax(1.0f, juce::Component::getApproximateScaleFactorForComponent(this));
@@ -448,7 +469,7 @@ void Ms2kEditor::timerCallback()
     if (m_tab == 1) {
         const juce::String ss(m_proc.syx().status());
         if (ss != m_syxStatus.getText()) m_syxStatus.setText(ss, juce::dontSendNotification);
-        const juce::String st = juce::String("MS2000R v" MS2K_VERSION "\n") + m_proc.status() + juce::String::formatted("\npanel draw %.1f ms", m_paintMs);
+        const juce::String st = juce::String(MS2K_PLUGIN_NAME " v" MS2K_VERSION "\n") + m_proc.status() + juce::String::formatted("\npanel draw %.1f ms", m_paintMs);
         if (st != m_status.getText()) m_status.setText(st, juce::dontSendNotification);
     }
     if (m_tab == 0 && refreshKnobs()) changed = true;
@@ -577,7 +598,7 @@ void Ms2kEditor::paint(juce::Graphics& g)
         const auto box = pa.withSizeKeepingCentre(pa.getWidth() * 0.62f, pa.getHeight() * 0.22f);
         g.setColour(juce::Colour(20, 22, 26).withAlpha(0.92f)); g.fillRoundedRectangle(box, 8.0f);
         g.setColour(juce::Colour(236, 242, 244)); g.setFont(juce::Font(juce::jmax(13.0f, pa.getHeight() * 0.024f)));
-        g.drawFittedText(m_proc.status() + "\n\nSettings -> \"Choose the MS2000 folder...\" (the folder with flash.bin; boot-362.bin beside it or in its 'full FW' subfolder; hd44780_a00.bin optional).",
+        g.drawFittedText(m_proc.status() + "\n\nSettings -> \"Choose the " MS2K_PLUGIN_NAME " folder...\" (the folder with flash.bin; boot-362.bin beside it or in its 'full FW' subfolder; hd44780_a00.bin optional).",
                          box.reduced(18.0f).toNearestInt(), juce::Justification::centred, 6);
     }
     m_paintMs = juce::Time::getMillisecondCounterHiRes() - t0;
@@ -619,7 +640,7 @@ void Ms2kEditor::listBoxItemClicked(int row, const juce::MouseEvent&)
 bool Ms2kEditor::refreshKnobs()
 {
     auto* r = m_proc.runner();
-    if (!m_proc.knobFollow.load() || !r) {
+    if (!m_proc.knobFollow.load() || !r || MS2000::ms2kModelK()) {   // knob_follow.h maps the MS2000's pots
         const bool was = m_io.knobs != m_proc.knobs;
         m_io.knobs = m_proc.knobs;
         return was;

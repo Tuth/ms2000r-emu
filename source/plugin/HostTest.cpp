@@ -9,6 +9,8 @@
 //   mode "noin"   (VST3-2): the input bus disabled - an A/B for the Audio In path.
 //   mode "syx"    (SYX-1): plays with the message loop running, so MS2K_SYXIMPORT / MS2K_SYXEXPORT work.
 //   mode "clock"  (MIDI-CLOCK): a 140 BPM transport, playing the first half, stopped the second (MS2K_MIDILOG shows the F8s).
+//   mode "pair"   (MULTI-MODEL): a second, different plugin (argument 7, e.g. the microKORG next to the MS2000R) loaded
+//                 in the same process; the same note through both; each finds its own folder (~/.config/<name>/home.txt).
 //   mode "multi"  (MULTI-1): three instances in this process, played block by block in turn: #0 the usual note
 //                 (its WAV is <out.wav>, compare it with a single-instance run), #1 a G4 1.5 s later, #2 no note
 //                 (<out>_1.wav, <out>_2.wav). Needs the multi bundle (build_vst/VST3_multi).
@@ -401,6 +403,32 @@ int main(int argc, char** argv)
             juce::MessageManager::getInstance()->runDispatchLoopUntil(8);
         }
         win.clearContentComponent(); ed.reset();
+    } else if (mode == "pair") {   // MULTI-MODEL: a second, different plugin (argument 7) in this process, the same note in both
+        if (argc < 8) { std::cerr << "pair: the second .vst3 is argument 7\n"; return 1; }
+        juce::OwnedArray<juce::PluginDescription> d2;
+        fmt.findAllTypesForFile(d2, juce::String(argv[7]));
+        if (d2.isEmpty()) { std::cerr << "no plugin in " << argv[7] << "\n"; return 2; }
+        auto other = load(fmt, *d2[0], rate, block);
+        if (!other) return 3;
+        std::cout << "loaded: " << other->getName() << "\n";
+        inst->prepareToPlay(rate, block);
+        other->prepareToPlay(rate, block);
+        juce::AudioBuffer<float> o2(2, juce::jmax(1, total)); o2.clear();
+        int mo = 0;
+        for (int pos = 0; pos < total; pos += block) {
+            const int end = juce::jmin(total, pos + block);
+            play(*inst, out, pos, end, block, noteOn, noteOff, midiOutEvents);
+            play(*other, o2, pos, end, block, noteOn, noteOff, mo);
+        }
+        std::cout << other->getName() << ": ";
+        for (int sec = 0; sec < int(secs); ++sec) {
+            const float r = o2.getRMSLevel(0, int(sec * rate), juce::jmin(int(rate), total - int(sec * rate)));
+            std::cout << sec << ":" << (r > 0 ? juce::roundToInt(20.0 * std::log10(r)) : -240) << " ";
+        }
+        std::cout << "\n";
+        other->releaseResources();
+        other.reset();
+        std::cout << inst->getName() << ": ";
     } else if (mode == "multi" || mode == "multied") {
         std::vector<std::unique_ptr<juce::AudioPluginInstance>> more;
         for (int i = 1; i < 3; ++i) { more.push_back(load(fmt, *descs[0], rate, block)); if (!more.back()) return 3; }

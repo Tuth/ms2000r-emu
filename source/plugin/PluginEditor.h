@@ -61,6 +61,7 @@ private:
     int m_testTick = -1;
     juce::String m_shotPath, m_testMode, m_testResult;
     void testClick(float px, float py, bool shift);
+    void testMouse(float px, float py, bool down);   // a press held until the matching release (microKORG keyboard test)
 
     juce::TextButton m_tabPanel{ "Panel" }, m_tabSettings{ "Settings" };
     juce::ToggleButton m_mic2{ "AUDIO IN 2 = MIC  (rear panel switch SW1; off = LINE)" };
@@ -91,7 +92,7 @@ private:
     bool m_userSet[4][8] = {};                           // KNOB-FOLLOW-2: pots the user moved since the program came up
     uint64_t m_progId = 0;                               // KNOB-FOLLOW-2: name + timbre of the program the pots follow
     bool refreshKnobs();                    // true when a drawn pot changed
-    juce::TextButton m_homeBtn{ "Choose the MS2000 folder..." };
+    juce::TextButton m_homeBtn{ "Choose the " MS2K_PLUGIN_NAME " folder..." };
     std::unique_ptr<juce::FileChooser> m_chooser;
     juce::Label m_help, m_status;
 

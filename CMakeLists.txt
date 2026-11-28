@@ -10,11 +10,17 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
 endif()
 
 project(KorgMS2000 VERSION 0.9.10 LANGUAGES CXX)
+# Linux VST3: the plugin is a shared object, so the static libraries linked into it (ms2000, dsp56300) must be PIC.
+if(MS2K_BUILD_VST3)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 # MAC-4: a plugin lives in a host that has its own JUCE (or its own anything), and macOS coalesces every exported
 # weak symbol across the loaded images - the host's and the plugin's JUCE then ran each other's inline code (measured:
 # a ValueTree freed with the wrong allocator in getStateInformation). Nothing but the entry points is exported.
-if(APPLE)
+# MULTI-MODEL: on Linux too for the plugins - the MS2000R and the microKORG .so carry the same emulator symbols, and
+# each must keep its own (its own model, its own machine).
+if(APPLE OR (MS2K_BUILD_VST3 AND UNIX))
     set(CMAKE_C_VISIBILITY_PRESET hidden)
     set(CMAKE_CXX_VISIBILITY_PRESET hidden)
     set(CMAKE_OBJCXX_VISIBILITY_PRESET hidden)

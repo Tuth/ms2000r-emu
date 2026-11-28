@@ -188,6 +188,7 @@ H8S2350Emulator::H8S2350Emulator()
     // Real HW does not zero RAM; the FW's 0xAF94 status poll (bits of 0x402E1E in DRAM)
     // is satisfied by uninitialized-bus 0x55 - with 0x00 it spins forever.
     m_ram.resize(H8S2350MemoryMap::RAM_SIZE, 0x55);             // 8 KB internal RAM (like H8S/2357)
+    if (ms2kModelK()) { kAdcDefaults(); for (unsigned col = 3; col <= 5; ++col) setRotaryK(col, 0); }
     m_cpu_ram.resize(H8S2350MemoryMap::CPU_RAM_SIZE, 0x55);     // 512 KB CPU SRAM (V53C16256LK)
     m_external_memory.resize(H8S2350MemoryMap::EXTERNAL_MEMORY_SIZE, 0x55); // 2 MB external bus (MA0-20)
     // I/O registers are now struct-based, initialized in initializeIORegisters()
@@ -904,13 +905,27 @@ bool ms2kDmaMock()
 // milestones. That is corroboration - not proof - that PA5 HIGH is the right strap for
 // THIS image: it is also the configuration that boots furthest. No fault of any kind
 // fires in either. Recorded, not chased.
+// MULTI-MODEL: a build that is one model (each plugin: MS2000R 'R', microKORG 'K') says so here, before the first
+// ms2kModel*() call - in its own copy of the core, never through MS2K_MODEL, which every module in a host shares.
+static char g_ms2kModelSet = 0;
+void ms2kSetModel(char model) { g_ms2kModelSet = model; }
+
 bool ms2kModelR()
 {
     static int on = -1;
     if (on >= 0) return on != 0;
     const char* env = std::getenv("MS2K_MODEL");
-    on = (env && (*env == 'r' || *env == 'R')) ? 1 : 0;
+    on = g_ms2kModelSet ? (g_ms2kModelSet == 'R' ? 1 : 0) : (env && (*env == 'r' || *env == 'R')) ? 1 : 0;
     return on != 0;
+}
+
+// MS2K_MODEL=K: the microKORG (X-1110, KLM-2333). Same board family as the MS2000; differences are
+// listed in docs/microkorg_plan.md.
+bool ms2kModelK()
+{
+    static const bool on = [] { if (g_ms2kModelSet) return g_ms2kModelSet == 'K';
+                                const char* e = std::getenv("MS2K_MODEL"); return e && (*e == 'k' || *e == 'K'); }();
+    return on;
 }
 
 int ms2kTpu2Mode()
@@ -1765,7 +1780,7 @@ void H8S2350Emulator::busConfigUpdate()
 uint32_t H8S2350Emulator::busCycle(uint32_t a, bool write, bool word, uint32_t& idle)
 {
     a &= 0xFFFFFFu;
-    if (a >= 0xFFF400u || (a >= 0xF80000u && a < 0xF82000u)) return 0;
+    if (a >= m_ramLo || (a >= 0xF80000u && a < 0xF82000u)) return 0;
     const uint32_t area = (a >> 21) & 7u;
     const IORegisterSystem& r = m_io_registers;
     const BusArea& A = m_busArea[area];
@@ -1854,8 +1869,8 @@ uint8_t H8S2350Emulator::readByteBus(uint32_t address)   // PERF-MCU-11: readByt
     if (address < 0x00100000u) {
         return address < m_flash_rom.size() ? m_flash_rom.busReadByteFast(address) : uint8_t(0xFF);
     }
-    if (address >= 0x00FFF400u && address <= 0x00FFFBFFu) {
-        uint32_t off = address - 0x00FFF400u;
+    if (address >= m_ramLo && address <= 0x00FFFBFFu) {
+        uint32_t off = address - m_ramLo;
         if (off < m_ram.size()) { return m_ram[off]; }
     }
     
@@ -2098,8 +2113,8 @@ void H8S2350Emulator::writeByte(uint32_t address, uint8_t value)
     // (m_ram[addr-0xF80000]). Route on-chip RAM writes there so they hit the SAME bytes that
     // stackPhys() uses for JSR/RTS - otherwise plain MOV writes to e.g. 0xFFF606 are lost and
     // reads return 0xFFFF, hanging firmware sync loops. Must mirror the identical block in readByte.
-    if (address >= 0x00FFF400u && address <= 0x00FFFBFFu) {
-        uint32_t off = address - 0x00FFF400u;
+    if (address >= m_ramLo && address <= 0x00FFFBFFu) {
+        uint32_t off = address - m_ramLo;
         if (off < m_ram.size()) {
             // --- WATCHPOINT on 0xFFF615 --- BUG64: hardcoded to one address from an
             // investigation that closed long ago, unconditional, 15,224 lines a run.
@@ -2930,6 +2945,8 @@ uint8_t H8S2350Emulator::readIORegisterStruct(uint32_t address)
             // PORT5 reads the PIN state: output pins read back their own latch.
             value = uint8_t((m_io_registers.P5DR & m_io_registers.P5DDR & 0x0F)
                           | (0x0F & ~m_io_registers.P5DDR));   // inputs idle high
+            // microKORG: P50-P52 are the return lines T8-T10 (10k pull-ups), pulled low by a closed contact.
+            if (ms2kModelK()) value &= uint8_t(~((kClosed() >> 8) & 0x07u & ~m_io_registers.P5DDR));
             break;
         case 0xFF55: {
             // R2 DIAGNOSTIC, default OFF: MS2K_PANELBIT=<col>:<hexbyte> overrides one
@@ -2960,6 +2977,7 @@ uint8_t H8S2350Emulator::readIORegisterStruct(uint32_t address)
             const uint8_t sel = uint8_t(m_io_registers.P5DR & 0x0F);
             value = dbgOn[sel] ? dbgCol[sel] : m_panelMatrix[sel];
             if (sel < 8) value &= uint8_t(~(m_panelHeld.load(std::memory_order_relaxed) >> (8 * sel)));   // GUI-2 held keys
+            if (ms2kModelK()) value = uint8_t(~kClosed());   // microKORG: T0-T7, no MS2000 strap matrix
             // Pins the firmware has configured as OUTPUTS read back their latch.
             value = uint8_t((value & ~m_io_registers.P6DDR)
                           | (m_io_registers.P6DR & m_io_registers.P6DDR));
@@ -4146,7 +4164,8 @@ void H8S2350Emulator::ledAccount()
     const uint64_t dt = now - m_ledLast;
     m_ledLast = now;
     const unsigned row = (m_p1dr >> 5) & 7;
-    const unsigned cols = unsigned(m_ldLatch) | (unsigned(m_p1dr & 0x0Fu) << 8);
+    // microKORG: P10-P13 are switch-matrix selects, not LD08-LD11 (KOD-A40524); its LEDs have 8 columns.
+    const unsigned cols = unsigned(m_ldLatch) | (ms2kModelK() ? 0u : unsigned(m_p1dr & 0x0Fu) << 8);
     m_ledRowT[row] += dt;
     for (unsigned c = 0; c < 12; ++c) if (cols & (1u << c)) m_ledOn[row][c] += dt;
 }
@@ -4224,7 +4243,7 @@ void H8S2350Emulator::adcStep(uint32_t cycles)
     // transferred to ADDRA." The result is 10 bits LEFT-ALIGNED: AD9-AD0 in bits 15-6.
     const uint8_t idx = uint8_t(m_adc_channel & 0x03u);
     // PANEL-IO: AN4..AN7 are the four HC4051 outputs, their input picked by ADSEL = P17..P15 at this moment.
-    if (m_adc_channel >= 4) m_adc_input[m_adc_channel & 0x07u] = m_knob[m_adc_channel - 4][(m_p1dr >> 5) & 7].load(std::memory_order_relaxed);
+    if (m_adc_channel >= 4 && !ms2kModelK()) m_adc_input[m_adc_channel & 0x07u] = m_knob[m_adc_channel - 4][(m_p1dr >> 5) & 7].load(std::memory_order_relaxed);
     m_adc_addr[idx] = uint16_t((m_adc_input[m_adc_channel & 0x07u] & 0x03FFu) << 6);
     if (g_adcTraceLeft > 0 && double(m_cycles) / 10e6 >= g_adcTraceT0) {   // MS2K_ADCTRACE: the conversions too
         --g_adcTraceLeft;
@@ -4309,7 +4328,7 @@ uint32_t H8S2350Emulator::fetchExtraStates(uint32_t pc, uint32_t size, uint8_t o
                                  return e && std::string(e) == "off"; }();
     if (off) return 0;
     pc &= 0xFFFFFFu;
-    if (pc >= 0xFFF400u) return 0;                         // on-chip RAM: S_I = 1
+    if (pc >= m_ramLo) return 0;                         // on-chip RAM: S_I = 1
     const uint32_t area = (pc >> 21) & 7u;                 // advanced mode: 8 areas of 2 MB
     const bool bus8  = (m_io_registers.ABWCR >> area) & 1u;
     const bool st3   = (m_io_registers.ASTCR >> area) & 1u;
@@ -4733,8 +4752,32 @@ void H8S2350Emulator::updatePortReset()
     if (m_dsp) m_dsp->setPortReset(drive1);
 }
 
+// microKORG keyboard, CPU thread: apply kKey() requests - first contact now, second when its cycle comes.
+void H8S2350Emulator::kKeyStep()
+{
+    if (m_kKeyPending.exchange(false, std::memory_order_acquire)) {
+        std::vector<KKeyEv> in;
+        { std::lock_guard<std::mutex> l(m_kKeyMx); in.swap(m_kKeyIn); }
+        for (const KKeyEv& e : in) {
+            const unsigned pos = e.key + 3, br = 8 + pos / 8, mk = 16 + pos / 8, t = pos % 8;
+            // a new event for this key supersedes its pending second contact (a tap shorter than the gap)
+            for (size_t i = 0; i < m_kKeyDue.size();)
+                if (m_kKeyDue[i].row == t && (m_kKeyDue[i].col == br || m_kKeyDue[i].col == mk)) { m_kKeyDue[i] = m_kKeyDue.back(); m_kKeyDue.pop_back(); } else ++i;
+            if (e.down) { setPanelSwitch(br, t, true);  m_kKeyDue.push_back({m_cycles + e.gap, mk, t, true}); }
+            else        { setPanelSwitch(mk, t, false); m_kKeyDue.push_back({m_cycles + e.gap, br, t, false}); }
+        }
+    }
+    for (size_t i = 0; i < m_kKeyDue.size();) {
+        if (m_cycles < m_kKeyDue[i].at) { ++i; continue; }
+        setPanelSwitch(m_kKeyDue[i].col, m_kKeyDue[i].row, m_kKeyDue[i].closed);
+        m_kKeyDue[i] = m_kKeyDue.back(); m_kKeyDue.pop_back();
+    }
+}
+
 void H8S2350Emulator::writeP2DR(uint8_t value)
 {
+    // microKORG: no LCD; P20-P27 drive the LED columns LD00-LD07 directly (KOD-A40524/A40527, no LV574 latch).
+    if (ms2kModelK()) { ledAccount(); m_ldLatch = value; m_p2dr_output = value; m_io_registers.P2DR = value; return; }
     const bool e_now  = (value & 0x10) != 0;
     const bool e_last = (m_p2dr_phase & 0x80) != 0;
     m_p2dr_output = value;
@@ -5965,6 +6008,31 @@ void H8S2350Emulator::tickPeripheralsNow(uint32_t cycles)
         }
     }
 
+    // MS2K_KEYBOARD="t:key:gapms:dur;..." (microKORG test input): at MCU time t press keyboard key 0..36 with a
+    // BR->MK gap of gapms (the velocity) and release it dur seconds later - through kKey(), as the GUI does.
+    {
+        struct KB { uint64_t at; unsigned key; bool down; double gap; };
+        static std::vector<KB> kb; static size_t kbIdx = 0; static bool parsed = false;
+        if (!parsed) {
+            parsed = true;
+            if (const char* e = std::getenv("MS2K_KEYBOARD"); e && *e) {
+                std::string sp(e); size_t pos = 0;
+                while (pos < sp.size()) {
+                    size_t semi = sp.find(';', pos); if (semi == std::string::npos) semi = sp.size();
+                    double t = 0, g = 10, d = 0.2; unsigned k = 0;
+                    if (std::sscanf(sp.substr(pos, semi - pos).c_str(), "%lf:%u:%lf:%lf", &t, &k, &g, &d) >= 2) {
+                        kb.push_back({uint64_t(t * 10.0e6), k, true, g});
+                        kb.push_back({uint64_t((t + d) * 10.0e6), k, false, g});
+                    }
+                    pos = semi + 1;
+                }
+                std::stable_sort(kb.begin(), kb.end(), [](const KB& a, const KB& b) { return a.at < b.at; });
+            }
+        }
+        while (kbIdx < kb.size() && m_cycles >= kb[kbIdx].at) { kKey(kb[kbIdx].key, kb[kbIdx].down, kb[kbIdx].gap); ++kbIdx; }
+    }
+    if (m_kKeyPending.load(std::memory_order_relaxed) || !m_kKeyDue.empty()) kKeyStep();
+
     if (g_ms2kPanelTestIo) panelTestIoStep();   // MS2K_PANELKNOBS / MS2K_LEDDUMP, see there
 
     g_ms2kPhase = "m_peripheral";
@@ -6588,7 +6656,7 @@ void H8S2350Emulator::executeInstruction()
         const uint32_t pcm = pc0 & 0x00FFFFFFu;
         const bool onMap = (pcm < 0x00100000u)                              // flash
                         || (pcm >= 0x00400000u && pcm < 0x00480000u)        // DRAM
-                        || (pcm >= 0x00FFF400u && pcm <= 0x00FFFFFFu);      // on-chip RAM
+                        || (pcm >= m_ramLo && pcm <= 0x00FFFFFFu);      // on-chip RAM
         if (!onMap) {
             m_pc_offmap_reported = true;
             fprintf(stderr, "[PC-OFFMAP] FIRST instruction fetch from an address this board does "
@@ -9526,7 +9594,7 @@ uint32_t H8S2350Emulator::pop24()
     //       not a guard; a guard that rejects everything is a halt with an error message.
     // The real stack window is the one stackPhys() maps, and that is the only address range
     // where a push and its pop are guaranteed to hit the same physical bytes.
-    constexpr uint32_t STACK_WINDOW_LO = 0x00FFF400u;   // stackPhys(): mapped on-chip RAM
+    const uint32_t STACK_WINDOW_LO = m_ramLo;   // stackPhys(): mapped on-chip RAM
     constexpr uint32_t STACK_WINDOW_HI = 0x00FFFFFFu;
     if (check_bounds && (sp < STACK_WINDOW_LO || sp > STACK_WINDOW_HI)) {
         fprintf(stderr, "[STACK-HALT] POP24 SP outside the mapped stack window: SP=0x%06X at PC=0x%06X\n",
@@ -9577,7 +9645,7 @@ uint32_t H8S2350Emulator::pop24()
     const uint32_t ra = value & 0x00FFFFFFu;
     const bool inFlash   = (ra < 0x00100000u);                        // area 0, CS0 -> ROM, 1 MB
     const bool inDram    = (ra >= 0x00400000u && ra < 0x00480000u);   // area 2, CS2 -> RAM, 512 KB
-    const bool inChipRam = (ra >= 0x00FFF400u && ra <= 0x00FFFFFFu);  // the window stackPhys() maps
+    const bool inChipRam = (ra >= m_ramLo && ra <= 0x00FFFFFFu);  // the window stackPhys() maps
     if (inFlash || inDram || inChipRam) {
         // Valid code memory - the firmware executes from all three.
     } else {

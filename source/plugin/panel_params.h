@@ -50,4 +50,19 @@ static constexpr Param kParams[] = {
     { "k_vpdst",   "Virtual Patch Destination key", kKey, 3, 0 },
 };
 static constexpr int kCount = int(sizeof kParams / sizeof kParams[0]);
+
+// microKORG (MS2K_MODEL=K, docs/microkorg_plan.md): knob = (0, ANn), key = (IC22 output, T row). The same rules -
+// left out: the program keys, WRITE, the three dials (editing and program changes are not automation).
+static constexpr Param kParamsK[] = {
+    { "mk_k1", "Knob 1", kKnob, 0, 3 }, { "mk_k2", "Knob 2", kKnob, 0, 4 }, { "mk_k3", "Knob 3", kKnob, 0, 5 },
+    { "mk_k4", "Knob 4", kKnob, 0, 6 }, { "mk_k5", "Knob 5", kKnob, 0, 7 },
+    { "mk_pitch", "Pitch Bend", kKnob, 0, 0 }, { "mk_mod", "Mod Wheel", kKnob, 0, 1 },
+    { "vol", "Volume", kVolume, 0, 0 },
+    { "in1", "Audio In 1 Level", kIn1, 0, 0 }, { "in2", "Audio In 2 Level", kIn2, 0, 0 },
+    { "mk_arp", "Arpeggiator On/Off key", kKey, 6, 6 }, { "mk_octup", "Octave Up key", kKey, 6, 4 },
+    { "mk_octdn", "Octave Down key", kKey, 6, 5 }, { "mk_timbre", "Timbre Select key", kKey, 6, 2 },
+    { "mk_shift", "Shift key", kKey, 6, 0 }, { "mk_bank", "Bank key", kKey, 6, 1 },
+};
+static constexpr int kCountK = int(sizeof kParamsK / sizeof kParamsK[0]);
+static_assert(kCountK <= kCount, "the processor's parameter arrays are sized kCount");
 }

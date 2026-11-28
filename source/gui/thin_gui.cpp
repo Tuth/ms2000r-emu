@@ -127,6 +127,7 @@ struct Settings {
     // positions across power cycles, so the GUI does too. Default: every pot at its centre.
     uint16_t knob[4][8] = { {512,512,512,512,512,512,512,512}, {512,512,512,512,512,512,512,512},
                             {512,512,512,512,512,512,512,512}, {512,512,512,512,512,512,512,512} };
+    uint8_t dial[3] = {};                             // microKORG: the dials on IC22 Y3..Y5 (EDIT SELECT 2, 1, BANK SELECT)
 };
 Settings loadSettings()
 {
@@ -144,6 +145,7 @@ Settings loadSettings()
         else if (k == "in1_level") s.vr30 = float(atof(v.c_str()));
         else if (k == "in2_level") s.vr31 = float(atof(v.c_str())); else if (k == "in2_mic") s.mic2 = v == "1";
         else if (k == "dac20") s.dac20 = v == "1";
+        else if (k == "dials") { int d[3] = {}; std::sscanf(v.c_str(), "%d,%d,%d", &d[0], &d[1], &d[2]); for (int i = 0; i < 3; ++i) s.dial[i] = uint8_t(std::clamp(d[i], 0, i == 2 ? 7 : 10)); }
         else if (k == "knobs") { const char* q = v.c_str(); for (int i = 0; i < 32 && *q; ++i) { s.knob[i / 8][i % 8] = uint16_t((std::min)(1023, (std::max)(0, atoi(q)))); while (*q && *q != ',') ++q; if (*q) ++q; } }
     }
     return s;
@@ -157,7 +159,7 @@ void saveSettings(const Settings& s)
       << "\nin2_mic=" << (s.mic2 ? 1 : 0) << "\ndac20=" << (s.dac20 ? 1 : 0) << "\n";
     f << "knobs=";
     for (int i = 0; i < 32; ++i) f << (i ? "," : "") << s.knob[i / 8][i % 8];
-    f << "\n";
+    f << "\ndials=" << int(s.dial[0]) << "," << int(s.dial[1]) << "," << int(s.dial[2]) << "\n";
 }
 } // namespace
 
@@ -171,7 +173,7 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
     std::unique_ptr<MS2000::Ms2kRunner> owned;
     bool off = false;
     static VPanel::IO vio;                                // the vector panel's state (held keys survive a power cycle)
-    static bool swHeld[7][8] = {};                        // the test panel's held keys
+    static bool swHeld[8][8] = {};                        // the test panel's held keys (8 columns: the microKORG's IC22 Y7)
     GuiPlatform::beginRealtime();
     if (!GuiPlatform::createWindow("MS2000R emulator v" MS2K_VERSION, 1600, 1060)) return -1;
 
@@ -192,6 +194,8 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
 
     const CgRom rom = loadCgRom();
     Settings st = loadSettings();
+    if (MS2000::ms2kModelK()) st.knob[0][1] = 0;   // microKORG: AN1 is the mod wheel, at rest at 0 (AN0 pitch bend: 512)
+    std::copy(st.dial, st.dial + 3, vio.dial);      // microKORG: the dials stand where they were left
 
     DSP56362Emulator* dsp = R->getEmulator().dsp();
     if (dsp) dsp->enableAudioRing(true);
@@ -372,8 +376,9 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
         if (dsp) { dsp->enableAudioRing(true); dsp->setInputStage(st.vr30, st.vr31, st.mic2); dsp->setDac20(st.dac20); }
         setSink();
         for (unsigned m = 0; m < 4; ++m) for (unsigned x = 0; x < 8; ++x) R->getEmulator().setPanelKnob(m, x, st.knob[m][x]);
-        for (unsigned c = 0; c < 7; ++c) for (unsigned r = 0; r < 8; ++r)
+        for (unsigned c = 0; c < 8; ++c) for (unsigned r = 0; r < 8; ++r)
             if (vio.swHeld[c][r] || swHeld[c][r]) R->getEmulator().setPanelSwitch(c, r, true);
+        if (MS2000::ms2kModelK()) for (unsigned i = 0; i < 3; ++i) R->getEmulator().setRotaryK(3 + i, vio.dial[i]);   // the dials as they stand
     };
     auto powerOff = [&]() {
         midi.close(); audio.close(); ain[0].close(); ain[1].close();
@@ -397,6 +402,7 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
 
     // PANEL-IO: the pots stand where they stood before the firmware first reads them.
     for (unsigned m = 0; m < 4; ++m) for (unsigned x = 0; x < 8; ++x) R->getEmulator().setPanelKnob(m, x, st.knob[m][x]);
+    if (MS2000::ms2kModelK()) for (unsigned i = 0; i < 3; ++i) R->getEmulator().setRotaryK(3 + i, vio.dial[i]);
     openMidiOut();
     // MAC-3: the audio device opens BEFORE the machine starts - opening it can take seconds (measured 1.7 s on macOS
     // started from Finder), and until it is open nothing paces the machine: it ran ahead and overflowed the ring.
@@ -607,7 +613,7 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
             // KNOB-FOLLOW (knob_follow.h): drawn from the edit buffer; a pot being turned keeps the mouse's value
             // until 300 ms after its last move; turning a pot always moves the physical pot (st.knob).
             static uint16_t disp[4][8]; static int lastMoved = -1; static uint64_t lastMs = 0;
-            if (st.knobFollow && cpu) {
+            if (st.knobFollow && cpu && !MS2000::ms2kModelK()) {   // knob_follow.h maps the MS2000's pots
                 uint8_t prog[254];
                 for (int i = 0; i < 254; ++i) prog[i] = cpu->peekExternal(MS2000::kEditBufferAddr + uint32_t(i));
                 uint16_t want[4][8]; bool fol[4][8];
@@ -619,6 +625,8 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
             }
             vio.volume = &st.volume; vio.in1 = &st.vr30; vio.in2 = &st.vr31;
             vio.sw = [&cpu, &demoPhase](unsigned c, unsigned r, bool d) { if (demoPhase == 0) if (cpu) cpu->setPanelSwitch(c, r, d); };
+            vio.rotary = [&cpu, &st](unsigned out, unsigned p) { st.dial[out - 3] = uint8_t(p); if (cpu) cpu->setRotaryK(out, p); };   // microKORG
+            vio.keyboard = [&cpu](unsigned k, bool d, float gap) { if (cpu) cpu->kKey(k, d, gap); };
             vio.knob = [&cpu, &st](unsigned m, unsigned x, uint16_t v) { st.knob[m][x] = v; if (cpu) cpu->setPanelKnob(m, x, v); lastMoved = int(m * 8 + x); lastMs = nowMs(); };
             const LcdGuiSnapshot lcdSnap = R ? R->getLcdGuiSnapshot() : LcdGuiSnapshot{};
             VPanel::ImGuiBackend vbe;
@@ -628,9 +636,9 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
             const ImVec2 pos = ImGui::GetCursorScreenPos();
             ImVec2 avail = ImGui::GetContentRegionAvail(); avail.y -= 3.2f * ImGui::GetFrameHeightWithSpacing();
             VPanel::draw(vio, vbe, VPanel::V2(pos.x, pos.y), VPanel::V2(avail.x, avail.y));
-            const float sc = (std::min)(avail.x / VPanel::kW, avail.y / VPanel::kH);
-            ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + VPanel::kH * sc + 6.0f));
-            ImGui::Dummy(ImVec2(VPanel::kW * sc, 1.0f));
+            const float sc = (std::min)(avail.x / VPanel::panelW(), avail.y / VPanel::panelH());
+            ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + VPanel::panelH() * sc + 6.0f));
+            ImGui::Dummy(ImVec2(VPanel::panelW() * sc, 1.0f));
             if (vio.volumeChanged) gain = outGain();
             if (vio.stageChanged && dsp) dsp->setInputStage(st.vr30, st.vr31, st.mic2);
         } else {
