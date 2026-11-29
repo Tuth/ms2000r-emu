@@ -68,15 +68,15 @@ private:
     juce::ToggleButton m_clock{ "Host tempo -> MIDI clock  (for GLOBAL: MIDI Clock = Ext; 24 clocks a quarter into MIDI IN)" };
     juce::ToggleButton m_dac20{ "DAC 20-bit  (the AK4522 hears the 20 MSBs; off = all 24 bits)" };
     juce::TextButton m_demo{ "Demo songs  (EXIT + GLOBAL)" };
-    juce::TextButton m_syxLoad{ "Load .syx..." }, m_syxSave{ "Save all programs as .syx..." };
+    juce::TextButton m_syxLoad{ MS2K_PLUGIN_MICROKORG ? "Load .syx / .prg..." : "Load .syx..." }, m_syxSave{ "Save all programs as .syx..." };
     juce::Label m_syxStatus;
     juce::Slider m_boost;                              // OUT-BOOST-1
     juce::Label m_boostLbl;
     juce::ToggleButton m_powerSw{ "POWER switch on the Master VOLUME: off at the minimum, as on the unit (off: a fade to 0 keeps it running)" };
     juce::ToggleButton m_sysexOut{ "MIDI OUT SysEx -> host  (off for hosts that stop on a plugin's SysEx output, e.g. VSTHost)" };
     juce::ToggleButton m_transport{ "Host transport -> Start / Stop  (the arpeggiator starts on a quarter note with the host)" };
-    // LIBRARY-1: the programs of a .syx file; a click sends one to the edit buffer
-    juce::TextButton m_tabLibrary{ "Library" }, m_libOpen{ "Open .syx..." };
+    // LIBRARY-1: the programs of a .syx file (PRG-1: microKORG, or a Sound Editor .prg); a click sends one to the edit buffer
+    juce::TextButton m_tabLibrary{ "Library" }, m_libOpen{ MS2K_PLUGIN_MICROKORG ? "Open .syx / .prg..." : "Open .syx..." };
     juce::ListBox m_list{ "programs", nullptr };
     juce::Label m_libFile, m_libStatus;
     std::vector<MS2000::SyxTool::Program> m_programs;

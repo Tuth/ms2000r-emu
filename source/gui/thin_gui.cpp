@@ -776,7 +776,7 @@ int run_thin_gui(MS2000::Ms2kRunner& runner, std::function<std::unique_ptr<MS200
             auto dlg = [](bool saving, std::string& out) { return GuiPlatform::fileDialog(saving, out); };
             ImGui::SameLine();
             std::string f;
-            if (ImGui::Button("Load .syx") && !syx.busy() && dlg(false, f)) syx.startImport(f);
+            if (ImGui::Button(MS2000::ms2kModelK() ? "Load .syx / .prg###syxload" : "Load .syx###syxload") && !syx.busy() && dlg(false, f)) syx.startImport(f);
             ImGui::SameLine();
             if (ImGui::Button("Save programs .syx") && !syx.busy() && dlg(true, f)) syx.startExport(f);
             syx.poll();

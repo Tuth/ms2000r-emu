@@ -1862,7 +1862,7 @@ public:
         if (column >= 3 && column <= 5 && position <= 10) m_kHeld[column].store(uint16_t(1u << position));
     }
     // microKORG (MS2K_MODEL=K): column = decoder*8 + Y line (0-7 IC22 panel, 8-15 IC24 keyboard BR,
-    // 16-23 IC23 keyboard MK), row = return line T0..T10. See kClosed() and docs/microkorg_plan.md.
+    // 16-23 IC23 keyboard MK), row = return line T0..T10. See kClosed().
     void setPanelSwitch(unsigned column, unsigned row, bool pressed) {
         if (ms2kModelK()) {
             if (column > 23 || row > 10) return;

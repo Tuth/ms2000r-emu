@@ -192,7 +192,8 @@ Ms2kEditor::Ms2kEditor(Ms2kProcessor& p) : AudioProcessorEditor(p), m_proc(p)
     for (auto* l : { &m_libFile, &m_libStatus }) { l->setColour(juce::Label::textColourId, juce::Colour(236, 242, 244)); addChildComponent(*l); }
     addChildComponent(m_libOpen); addChildComponent(m_list);
     m_libOpen.onClick = [this] {
-        m_chooser = std::make_unique<juce::FileChooser>("A .syx with MS2000 programs", juce::File(m_proc.libraryPath), "*.syx");
+        m_chooser = std::make_unique<juce::FileChooser>(MS2K_PLUGIN_MICROKORG ? "A .syx or .prg with microKORG programs" : "A .syx with MS2000 programs",
+                                                        juce::File(m_proc.libraryPath), MS2K_PLUGIN_MICROKORG ? "*.syx;*.prg" : "*.syx");   // PRG-1
         m_chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
             const auto f = fc.getResult();
             if (f.existsAsFile()) loadLibrary(f.getFullPathName());
@@ -202,7 +203,8 @@ Ms2kEditor::Ms2kEditor(Ms2kProcessor& p) : AudioProcessorEditor(p), m_proc(p)
     m_mic2.onClick = [this] { m_proc.mic2 = m_mic2.getToggleState(); m_proc.userInputs(); m_proc.endUserEdits(); m_proc.saveGlobalSettings(); };
     m_dac20.onClick = [this] { m_proc.dac20 = m_dac20.getToggleState(); m_proc.applyDac(); m_proc.saveGlobalSettings(); };
     m_syxLoad.onClick = [this] {
-        m_chooser = std::make_unique<juce::FileChooser>("Load a .syx into the " MS2K_PLUGIN_NAME, juce::File(), "*.syx");
+        m_chooser = std::make_unique<juce::FileChooser>(MS2K_PLUGIN_MICROKORG ? "Load a .syx or .prg into the " MS2K_PLUGIN_NAME : "Load a .syx into the " MS2K_PLUGIN_NAME,
+                                                        juce::File(), MS2K_PLUGIN_MICROKORG ? "*.syx;*.prg" : "*.syx");   // PRG-1
         m_chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
             const auto f = fc.getResult();
             if (f.existsAsFile()) m_proc.syx().startImport(f.getFullPathName().toStdString());

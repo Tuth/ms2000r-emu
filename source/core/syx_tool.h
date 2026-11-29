@@ -25,6 +25,8 @@
 
 namespace MS2000 {
 
+bool ms2kModelK();   // core/h8s2350_emulator.cpp: the microKORG (PRG-1: only it reads Sound Editor .prg files)
+
 class SyxTool {
 public:
     using Send = std::function<void(const uint8_t*, size_t)>;
@@ -49,16 +51,13 @@ public:
     bool busy() const { return m_st != Idle; }
     std::string status() const { return m_status; }
 
-    // Loads a .syx file and starts sending its MS2000 messages. False (and a status) if it has none.
+    // Loads a .syx file (microKORG: or a Sound Editor .prg) and starts sending its MS2000 messages. False (and a
+    // status) if it has none.
     bool startImport(const std::string& path)
     {
         if (busy()) return false;
         std::vector<uint8_t> f;
-        if (FILE* fp = std::fopen(path.c_str(), "rb")) {
-            uint8_t buf[4096]; size_t n;
-            while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) f.insert(f.end(), buf, buf + n);
-            std::fclose(fp);
-        } else { m_status = "Cannot open " + path; return false; }
+        if (!readSysex(path, f, m_status)) return false;
         m_msgs.clear();
         size_t skipped = 0;
         for (size_t i = 0; i < f.size();) {
@@ -71,7 +70,7 @@ public:
             else ++skipped;
             i = j + 1;
         }
-        if (m_msgs.empty()) { m_status = "No MS2000 SysEx in " + path; return false; }
+        if (m_msgs.empty()) { m_status = noProgramsMessage(f, "No MS2000 SysEx in " + path); return false; }
         m_name = baseName(path); m_next = 0; m_skipped = skipped; m_program = -1;
         begin(Import);
         return true;
@@ -97,11 +96,7 @@ public:
     {
         out.clear();
         std::vector<uint8_t> f;
-        if (FILE* fp = std::fopen(path.c_str(), "rb")) {
-            uint8_t buf[4096]; size_t n;
-            while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) f.insert(f.end(), buf, buf + n);
-            std::fclose(fp);
-        } else { err = "Cannot open " + path; return false; }
+        if (!readSysex(path, f, err)) return false;
         for (size_t i = 0; i + 6 < f.size(); ++i) {
             if (f[i] != 0xF0 || f[i + 1] != 0x42 || (f[i + 2] & 0xF0) != 0x30 || f[i + 3] != 0x58) continue;
             size_t j = i + 5; while (j < f.size() && f[j] != 0xF7) ++j;
@@ -117,8 +112,80 @@ public:
             }
             i = j;
         }
-        if (out.empty()) { err = "No MS2000 programs in " + baseName(path); return false; }
+        if (out.empty()) { err = noProgramsMessage(f, "No MS2000 programs in " + baseName(path)); return false; }
         return true;
+    }
+
+    // PRG-1: a file's bytes as SysEx. A .prg of the microKORG Sound Editor is a Standard MIDI File whose track
+    // holds one SysEx event (MThd, MTrk, delta 0, F0 <varlen length> 42 3g 58 40 <291 bytes> F7, end of track):
+    // its events become raw F0 .. F7 messages here. MIDI files are read only by the microKORG.
+    static bool readSysex(const std::string& path, std::vector<uint8_t>& f, std::string& err)
+    {
+        f.clear();
+        if (FILE* fp = std::fopen(path.c_str(), "rb")) {
+            uint8_t buf[4096]; size_t n;
+            while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) f.insert(f.end(), buf, buf + n);
+            std::fclose(fp);
+        } else { err = "Cannot open " + path; return false; }
+        if (f.size() >= 4 && f[0] == 'M' && f[1] == 'T' && f[2] == 'h' && f[3] == 'd') {
+            if (!ms2kModelK()) { err = baseName(path) + " is a MIDI file (a microKORG Sound Editor .prg?) - only the microKORG loads those"; return false; }
+            std::vector<uint8_t> s;
+            if (!smfSysex(f, s)) { err = "Cannot read the MIDI file " + baseName(path); return false; }
+            f.swap(s);
+        }
+        return true;
+    }
+    // The SysEx events of a Standard MIDI File, concatenated (F7 continuation packets joined to their F0).
+    static bool smfSysex(const std::vector<uint8_t>& d, std::vector<uint8_t>& out)
+    {
+        auto be32 = [&d](size_t p) { return uint32_t(d[p]) << 24 | uint32_t(d[p + 1]) << 16 | uint32_t(d[p + 2]) << 8 | d[p + 3]; };
+        auto varlen = [&d](size_t& p, size_t end, uint32_t& v) {
+            v = 0;
+            for (int k = 0; k < 4; ++k) { if (p >= end) return false; const uint8_t b = d[p++]; v = v << 7 | (b & 0x7F); if (!(b & 0x80)) return true; }
+            return false;
+        };
+        if (d.size() < 14) return false;
+        size_t p = 8 + size_t(be32(4));
+        bool inSysex = false;
+        while (p + 8 <= d.size()) {
+            const bool track = d[p] == 'M' && d[p + 1] == 'T' && d[p + 2] == 'r' && d[p + 3] == 'k';
+            const size_t end = (std::min)(d.size(), p + 8 + size_t(be32(p + 4)));   // () : windows.h's min macro
+            p += 8;
+            if (!track) { p = end; continue; }
+            uint8_t running = 0;
+            while (p < end) {
+                uint32_t v;
+                if (!varlen(p, end, v) || p >= end) break;               // delta time
+                uint8_t st = d[p];
+                if (st & 0x80) ++p; else st = running;
+                if (st == 0xFF) {                                        // meta event
+                    if (p >= end) return false;
+                    const uint8_t type = d[p++];
+                    if (!varlen(p, end, v)) return false;
+                    p += v;
+                    if (type == 0x2F) break;                             // end of track
+                } else if (st == 0xF0 || st == 0xF7) {
+                    if (!varlen(p, end, v) || p + v > end) return false;
+                    if (st == 0xF0) { out.push_back(0xF0); inSysex = true; }
+                    if (inSysex) out.insert(out.end(), d.begin() + ptrdiff_t(p), d.begin() + ptrdiff_t(p + v));
+                    if (v && d[p + v - 1] == 0xF7) inSysex = false;
+                    p += v;
+                } else if (st >= 0x80 && st < 0xF0) {                    // channel message
+                    running = st;
+                    p += (st & 0xF0) == 0xC0 || (st & 0xF0) == 0xD0 ? 1 : 2;
+                } else return false;
+            }
+            p = end;
+        }
+        return true;
+    }
+    // Why a file gave no programs: a microKORG S dump (F0 42 3g 00 01 40) is a different model.
+    static std::string noProgramsMessage(const std::vector<uint8_t>& f, const std::string& otherwise)
+    {
+        for (size_t i = 0; i + 5 < f.size(); ++i)
+            if (f[i] == 0xF0 && f[i + 1] == 0x42 && (f[i + 2] & 0xF0) == 0x30 && f[i + 3] == 0x00 && f[i + 4] == 0x01 && f[i + 5] == 0x40)
+                return "This file holds microKORG S programs - the microKORG S is not emulated";
+        return otherwise;
     }
     // NOTE 6: 7 data bytes <-> 8 MIDI bytes (the first carries the 7 top bits, b0 = the first byte's)
     static std::vector<uint8_t> decode7(const std::vector<uint8_t>& m)

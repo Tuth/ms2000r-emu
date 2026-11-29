@@ -65,10 +65,18 @@ target_link_libraries(MS2000IplBridge PRIVATE ms2000 juce::juce_audio_devices PU
 
 # MULTI-1 (2026-10-02): several instances per process. The host loads this small VST3 module; the JUCE plugin above
 # travels in the bundle as Contents/Resources/<name>_engine.dll (macOS: <name>_engine) and every instance after the first
-# runs from its own copy of it (see shim/ms2k_vst3_shim.cpp). Result: build_vst/VST3_multi/<name>.vst3
+# runs from its own copy of it (see shim/ms2k_vst3_shim.cpp). Result: build_vst/VST3_multi/<file>.vst3
 # MULTI-MODEL: for both plugins; each loader is built with its plugin's name (engine file, temp folder, the variable
 # naming its binary) and, for the AU, the factory JUCE names after it (PRODUCT_NAME as a C identifier + AUFactory).
+# The optional third argument is the bundle's file name, when it must differ from <name>: KORG's own microKORG plugin is
+# also microKORG.vst3 / microKORG.component, and hosts that key plugins by file name (REAPER) see only one of the two -
+# or a copy into the same folder replaces KORG's. Only the bundle and the loader file take it; <name> stays the plugin's
+# name, its engine file, temp folder and settings folder.
 function(ms2k_add_multi target name)
+    set(file ${name})
+    if(ARGC GREATER 2)
+        set(file ${ARGV2})
+    endif()
     string(MAKE_C_IDENTIFIER ${name} ident)
     set(sdk ${JUCE_MODULES_DIR}/juce_audio_processors/format_types/VST3_SDK)   # the VST3 SDK headers JUCE carries
     if(WIN32)
@@ -77,14 +85,14 @@ function(ms2k_add_multi target name)
         target_include_directories(${target}_Shim PRIVATE ${sdk})
         target_compile_definitions(${target}_Shim PRIVATE MS2K_SHIM_NAME="${name}")
         target_link_libraries(${target}_Shim PRIVATE ole32)
-        set_target_properties(${target}_Shim PROPERTIES OUTPUT_NAME ${name} SUFFIX .vst3)
+        set_target_properties(${target}_Shim PROPERTIES OUTPUT_NAME ${file} SUFFIX .vst3)
         add_dependencies(${target}_Shim ${target}_VST3)
-        set(multi ${CMAKE_BINARY_DIR}/VST3_multi/${name}.vst3)
+        set(multi ${CMAKE_BINARY_DIR}/VST3_multi/${file}.vst3)
         add_custom_command(TARGET ${target}_Shim POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${multi}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${multi}/Contents/x86_64-win ${multi}/Contents/Resources
             COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${target}_VST3> ${multi}/Contents/Resources/${name}_engine.dll
-            COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${target}_Shim> ${multi}/Contents/x86_64-win/${name}.vst3)
+            COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:${target}_Shim> ${multi}/Contents/x86_64-win/${file}.vst3)
     elseif(APPLE)
         # MAC-4: the same on macOS - JUCE's bundle with its binary moved to Contents/Resources/<name>_engine and the
         # loader module as Contents/MacOS/<name>. Ad-hoc signed (the engine first: it is code outside Contents/MacOS).
@@ -96,7 +104,7 @@ function(ms2k_add_multi target name)
         set_target_properties(${target}_Shim PROPERTIES CXX_VISIBILITY_PRESET hidden PREFIX "" SUFFIX "" OUTPUT_NAME ${name}_shim)
         target_link_libraries(${target}_Shim PRIVATE "-framework CoreFoundation")
         add_dependencies(${target}_Shim ${target}_VST3)
-        set(multi ${CMAKE_BINARY_DIR}/VST3_multi/${name}.vst3)
+        set(multi ${CMAKE_BINARY_DIR}/VST3_multi/${file}.vst3)   # the bundle takes <file>; its Info.plist still names the executable <name>
         add_custom_command(TARGET ${target}_Shim POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${multi}
             COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_BUNDLE_DIR:${target}_VST3> ${multi}
@@ -106,14 +114,14 @@ function(ms2k_add_multi target name)
             COMMAND codesign --force --sign - ${multi}/Contents/Resources/${name}_engine
             COMMAND codesign --force --sign - ${multi})
 
-        # ... and the Audio Unit the same way (shim/ms2k_au_shim.cpp). Result: build_vst/AU_multi/<name>.component
+        # ... and the Audio Unit the same way (shim/ms2k_au_shim.cpp). Result: build_vst/AU_multi/<file>.component
         add_library(${target}_AUShim MODULE shim/ms2k_au_shim.cpp)
         target_compile_definitions(${target}_AUShim PRIVATE MS2K_SHIM_NAME="${name}" MS2K_SHIM_AU_FACTORY=${ident}AUFactory)
         target_compile_features(${target}_AUShim PRIVATE cxx_std_17)
         set_target_properties(${target}_AUShim PROPERTIES CXX_VISIBILITY_PRESET hidden PREFIX "" SUFFIX "" OUTPUT_NAME ${name}_au_shim)
         target_link_libraries(${target}_AUShim PRIVATE "-framework AudioToolbox" "-framework CoreFoundation")
         add_dependencies(${target}_AUShim ${target}_AU)
-        set(aumulti ${CMAKE_BINARY_DIR}/AU_multi/${name}.component)
+        set(aumulti ${CMAKE_BINARY_DIR}/AU_multi/${file}.component)
         add_custom_command(TARGET ${target}_AUShim POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E rm -rf ${aumulti}
             COMMAND ${CMAKE_COMMAND} -E copy_directory $<TARGET_BUNDLE_DIR:${target}_AU> ${aumulti}
@@ -126,4 +134,4 @@ function(ms2k_add_multi target name)
     endif()
 endfunction()
 ms2k_add_multi(MS2000R_VST MS2000R)
-ms2k_add_multi(MicroKORG_VST microKORG)
+ms2k_add_multi(MicroKORG_VST microKORG microKORG-emu)   # microKORG-emu.vst3 / .component: KORG's plugin is microKORG.vst3

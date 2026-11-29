@@ -919,8 +919,7 @@ bool ms2kModelR()
     return on != 0;
 }
 
-// MS2K_MODEL=K: the microKORG (X-1110, KLM-2333). Same board family as the MS2000; differences are
-// listed in docs/microkorg_plan.md.
+// MS2K_MODEL=K: the microKORG (X-1110, KLM-2333). Same board family as the MS2000.
 bool ms2kModelK()
 {
     static const bool on = [] { if (g_ms2kModelSet) return g_ms2kModelSet == 'K';

@@ -29,7 +29,7 @@ namespace {
 std::atomic<bool> g_machineTaken{ false };
 std::atomic<int> g_liveProcessors{ 0 };   // MULTI-1: read by the loader module (ms2k_liveProcessors)
 std::atomic<int> g_createdProcessors{ 0 };   // MAC-4: ever constructed here - the AU loader's "handed out and opened"
-// microKORG (MS2K_MODEL=K): its own DRAM layout, found with MS2K_FINDBYTES (docs/microkorg_plan.md). The program
+// microKORG (MS2K_MODEL=K): its own DRAM layout, found with MS2K_FINDBYTES. The program
 // bank (kProgramBankOffset), the 254-byte program and the global data in flash are where the MS2000 has them.
 uint32_t editBufferAddr() { return MS2000::ms2kModelK() ? 0x4027B8u : 0x402E0Eu; }
 constexpr uint32_t kProgramBankOffset = 0xA0400u;

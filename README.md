@@ -7,6 +7,9 @@ comes from the machine's own code.
 
 Standalone application (Windows and macOS, ImGui) with the full MS2000R front panel, and a VST3 instrument plugin (JUCE; on macOS also an Audio Unit).
 
+The same emulator also runs the **microKORG**, the MS2000's smaller sibling: its own panel in the standalone and its
+own plugin, `microKORG-emu.vst3`. See [microKORG](#microkorg).
+
 ## Status
 
 - The firmware boots and runs: programs, the vocoder, the arpeggiator, the motion/mod sequencer, the demo songs,
@@ -77,6 +80,66 @@ The release zip has a `ROMS - READ ME.txt` with the same instructions.
 The emulator never writes `flash.bin`: what the firmware writes (WRITE) goes to `ms2000_flash_state.bin` /
 `.sectors` beside it (standalone) or into the host project (plugin).
 
+## microKORG
+
+The microKORG is built on the MS2000's design: an H8S main CPU (the H8S/2320 here) and the same DSP56362. This
+emulator runs its original firmware the same way, from your own dump. Nothing of the synth engine is re-implemented
+for it either.
+
+What you get:
+- **Plugin:** `microKORG-emu.vst3` (macOS: also `microKORG-emu.component`), a separate plugin from the MS2000R one.
+  It shows as **microKORG** by **MS2000 emulation project**. Both plugins can run side by side in one host.
+- **Standalone:** the same `ms2000_emulator.exe`. When `flash.bin` is a microKORG image it switches to the microKORG
+  by itself (the console says `[MODEL] flash.bin is a microKORG image - MS2K_MODEL=K`) and shows the microKORG panel.
+  Headless runs can set `MS2K_MODEL=K` explicitly.
+- **The panel:** knobs 1-5, the BANK dial and the two EDIT SELECT dials (click a position's name, or use the mouse
+  wheel), the keys and LEDs, the pitch bend and mod wheels, and the 37-key keyboard. Its layout is this project's
+  own, with functional labels only. The dial positions are kept in `thin_gui.ini` (standalone) or the host project
+  (plugin).
+- **DAW automation:** 16 host parameters: knobs 1-5, Pitch Bend, Mod Wheel, Volume, Audio In 1/2 Level, and the
+  Arpeggiator On/Off, Octave Up, Octave Down, Timbre Select, Shift and Bank keys. The program keys, WRITE and the
+  three dials are left out: editing and program changes are not automation.
+- **Not available for the microKORG:** "Knobs show the program" (it maps the MS2000's pots). The microKORG has no
+  LCD, so there are no LCD pages.
+
+### microKORG ROMs
+
+| file (in the working folder) | what | required |
+|---|---|---|
+| `flash.bin` | the microKORG main flash (1 MB, 29LV800B), **in big-endian byte order** (see below) | yes |
+| `boot-362.bin` | the DSP56362 boot ROM, the same file the MS2000 uses (or `boot-362.ms2000.bin`) | yes |
+
+`hd44780_a00.bin` is not used.
+
+**Byte order.** Many microKORG flash dumps were read as 16-bit words with the two bytes of each word swapped. The
+plugin and the standalone tell a microKORG image from an MS2000 image by its contents, and they only recognise the
+big-endian order. A swapped dump is taken for an MS2000 image: the plugin then skips the folder with "its flash.bin
+is an MS2000 image - this is the microKORG plugin", and the standalone boots it as an MS2000. To convert a swapped
+dump (PowerShell; use full paths):
+
+```powershell
+$b = [IO.File]::ReadAllBytes("C:\path\to\dump.bin")
+for ($i = 0; $i -lt $b.Length; $i += 2) { $t = $b[$i]; $b[$i] = $b[$i + 1]; $b[$i + 1] = $t }
+[IO.File]::WriteAllBytes("C:\path\to\flash.bin", $b)
+```
+
+In a correctly ordered image, text such as `SysPcmUsrAll` is readable in a hex viewer; in a swapped one it reads
+`ySPsmcsUArll`.
+
+**Where the plugin looks.** As the MS2000R plugin does, but under its own name, so the two keep separate ROM folders
+and settings: `MS2K_HOME`, then the folder chosen in Settings (`%APPDATA%\microKORG\home.txt`), then
+`Documents\microKORG`, then the folders above the plugin binary. A folder whose `flash.bin` is the other synth's image
+is skipped. (`Documents\KORG\microKORG` belongs to KORG's own microKORG plugin, not to this one.)
+
+**Installing beside KORG's microKORG plugin.** KORG's plugin is also called microKORG and installs as
+`VST3\KORG\microKORG.vst3`. This plugin's bundle is named `microKORG-emu.vst3` so that hosts that tell plugins apart by
+file name (REAPER keeps one entry per file name in `reaper-vstplugins64.ini`) list both, and so that copying it into
+the same folder can never replace KORG's. Copy the whole `microKORG-emu.vst3` folder, not only the file inside
+`Contents\x86_64-win`: the loader finds the engine at `Contents\Resources\microKORG_engine.dll`.
+
+REAPER lists `microKORG_engine.dll` (and `MS2000R_engine.dll`) under "VSTs that failed to scan". That is expected:
+REAPER tries every `.dll` in its plugin paths as a VST2 plugin, and the engines are not VST2 plugins.
+
 ## Build (Windows)
 
 Visual Studio 2022, CMake 3.16+, [vcpkg](https://github.com/microsoft/vcpkg) with `VCPKG_ROOT` set (ImGui comes
@@ -89,6 +152,20 @@ build\Release\ms2000_emulator.exe --gui
 ```
 
 `dist\MS2000R.bat` and `dist\MS2000R (log).bat` are the launchers to put beside the exe.
+
+The plugins (JUCE is fetched at configure time), in their own build folder:
+
+```
+cmake -S . -B build_vst -G "Visual Studio 17 2022" -DMS2K_BUILD_VST3=ON
+cmake --build build_vst --config Release --target MS2000R_VST_Shim MicroKORG_VST_Shim
+```
+
+The finished bundles are `build_vst\VST3_multi\MS2000R.vst3` and `build_vst\VST3_multi\microKORG-emu.vst3`, each the
+loader module plus the engine. Copy the whole bundle folder to `C:\Program Files\Common Files\VST3` (an
+administrator PowerShell: `Copy-Item -Recurse build_vst\VST3_multi\microKORG-emu.vst3 "C:\Program Files\Common Files\VST3\"`).
+
+The plugin looks for the folder holding `flash.bin` in `MS2K_HOME`, then the folder chosen in Settings, then
+`Documents\<plugin name>` (`Documents\MS2000R`, `Documents\microKORG`), then the folders above the plugin binary.
 
 ## Build (Linux, headless)
 
@@ -149,30 +226,23 @@ SDK, `cmake/macos/juce_patch.cmake`):
 
 ```
 cmake -S . -B build_vst.nosync -G Ninja -DCMAKE_BUILD_TYPE=Release -DMS2K_BUILD_VST3=ON
-cmake --build build_vst.nosync --target MS2000R_Shim MS2000R_AUShim
+cmake --build build_vst.nosync --target MS2000R_VST_Shim MS2000R_VST_AUShim
 cp -R build_vst.nosync/VST3_multi/MS2000R.vst3 ~/Library/Audio/Plug-Ins/VST3/
 cp -R build_vst.nosync/AU_multi/MS2000R.component ~/Library/Audio/Plug-Ins/Components/
 ```
+
+The microKORG plugin the same way: targets `MicroKORG_VST_Shim MicroKORG_VST_AUShim`, bundles
+`VST3_multi/microKORG-emu.vst3` and `AU_multi/microKORG-emu.component`.
 
 Both bundles carry a loader module and the engine, as on Windows: every instance after the first runs from its own
 copy of the engine in `$TMPDIR`, so several instances in one host are separate machines (AU: Logic, GarageBand).
 They are ad-hoc signed - fine for your own builds; to pass them to other Macs they need a Developer ID signature
 and notarization. The plugin finds the MS2000 folder as on Windows (`MS2K_HOME`, the folder chosen in Settings,
-`~/Documents/MS2000R`, the folders above the plugin).
+`~/Documents/MS2000R` (`~/Documents/microKORG` for the microKORG), the folders above the plugin).
 
-VST3 plugin (JUCE is fetched at configure time):
+## Profile-guided build (Windows)
 
-```
-cmake -S . -B build_vst -G "Visual Studio 17 2022" -DMS2K_BUILD_VST3=ON
-cmake --build build_vst --config Release --target MS2000R_Shim
-```
-
-The finished plugin bundle is `build_vst\VST3_multi\MS2000R.vst3` (the loader module plus the engine).
-
-The plugin looks for the folder holding `flash.bin` in `MS2K_HOME`, then `Documents\MS2000R`, then the folders
-above the plugin binary.
-
-Profile-guided build (what the release binaries are): with `build` and `build_vst` configured as above,
+What the release binaries are: with `build` and `build_vst` configured as above,
 
 ```
 powershell -File tools\pgo_build.ps1 -RomDir <the folder with flash.bin and boot-362.bin>
@@ -181,7 +251,8 @@ powershell -File tools\pgo_build.ps1 -RomDir <the folder with flash.bin and boot
 builds both instrumented (`MS2K_PGO=GEN`), trains them on the emulated machine (headless runs and the plugin in
 `MS2000R_HostTest`), and rebuilds them with the profile (`MS2K_PGO=USE`): ~13 % faster standalone, ~9 % less
 plugin CPU, the same audio bit for bit. It needs the firmware for the training and takes ~15 minutes. The profile
-belongs to the exact sources it was trained on - set `-DMS2K_PGO=OFF` again for development builds.
+belongs to the exact sources it was trained on - set `-DMS2K_PGO=OFF` again for development builds. It covers the
+standalone and the MS2000R plugin; the microKORG plugin is built without a profile.
 
 ## Credits
 

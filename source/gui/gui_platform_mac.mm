@@ -15,6 +15,7 @@
 #include "imgui_impl_metal.h"
 
 #include "gui_platform.h"
+namespace MS2000 { bool ms2kModelK(); }   // core/h8s2350_emulator.cpp: the microKORG (PRG-1: .prg in the open panel)
 #include <cstdio>
 #include <cstdint>
 #include <algorithm>
@@ -167,7 +168,9 @@ bool fileDialog(bool saving, std::string& out)
         } else {
             NSOpenPanel* p = [NSOpenPanel openPanel];
             p.canChooseFiles = YES; p.canChooseDirectories = NO; p.allowsMultipleSelection = NO;
-            if (syx) p.allowedContentTypes = @[ syx ];
+            UTType* prg = MS2000::ms2kModelK() ? [UTType typeWithFilenameExtension:@"prg"] : nil;   // PRG-1: microKORG only
+            if (syx && prg) p.allowedContentTypes = @[ syx, prg ];
+            else if (syx) p.allowedContentTypes = @[ syx ];
             r = [p runModal];
             url = p.URL;
         }

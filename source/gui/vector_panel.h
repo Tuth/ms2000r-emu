@@ -249,7 +249,7 @@ inline bool floatPot(Ctx& c, float cx, float cy, float rad, float& f, const char
 }
 
 // ======================= microKORG (MS2K_MODEL=K) =======================
-// Wiring: docs/microkorg_plan.md (KOD-A40524/A40527/A40528). Switches: IC22 output (column) 6/7, T row; the dials
+// Wiring (KOD-A40524/A40527/A40528): switches: IC22 output (column) 6/7, T row; the dials
 // through io.rotary; knobs 1-5 = AN3..AN7, pitch bend AN0, mod wheel AN1 (knob(0, n, v)); the keyboard through
 // io.keyboard. LEDs: lit[ADSEL][LD]. The layout is this file's own: functional labels only, no logo or lettering.
 constexpr float kWK = 1800.0f, kHK = 860.0f;

@@ -51,7 +51,7 @@ static constexpr Param kParams[] = {
 };
 static constexpr int kCount = int(sizeof kParams / sizeof kParams[0]);
 
-// microKORG (MS2K_MODEL=K, docs/microkorg_plan.md): knob = (0, ANn), key = (IC22 output, T row). The same rules -
+// microKORG (MS2K_MODEL=K): knob = (0, ANn), key = (IC22 output, T row). The same rules -
 // left out: the program keys, WRITE, the three dials (editing and program changes are not automation).
 static constexpr Param kParamsK[] = {
     { "mk_k1", "Knob 1", kKnob, 0, 3 }, { "mk_k2", "Knob 2", kKnob, 0, 4 }, { "mk_k3", "Knob 3", kKnob, 0, 5 },
