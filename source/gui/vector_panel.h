@@ -163,6 +163,7 @@ inline void key(Ctx& c, float cx, float cy, float w, float h, unsigned col, unsi
     case kBlack: face = { 0.11f, 0.11f, 0.12f, 1 }; break;
     case kGray:  face = { 0.78f, 0.79f, 0.80f, 1 }; break;
     case kRed:   face = { 0.80f, 0.19f, 0.16f, 1 }; break;
+    case kPad:
     default: {   // rubber pad: whitish, glowing red-pink by its LED's duty
         const float v = (std::min)(1.0f, r * 1.1f);
         face = { 0.87f + 0.13f * v, 0.87f - 0.52f * v, 0.85f - 0.50f * v, 1 };
@@ -212,7 +213,7 @@ inline bool pot(Ctx& c, float cx, float cy, float rad, uint16_t& v, bool detent,
     c.b->circleFilled(V2(p.x + 1.5f * c.s, p.y + 2.5f * c.s), R, RGBA(10, 10, 12, 160), 40);   // shadow
     c.b->circleFilled(p, R, RGBA(22, 22, 24, 255), 40);                                         // knurled skirt
     for (int i = 0; i < 36; ++i) {
-        const float a = 2 * PI * i / 36.0f;
+        const float a = 2 * PI * static_cast<float>(i) / 36.0f;
         c.b->line(V2(p.x + std::cos(a) * R * 0.80f, p.y + std::sin(a) * R * 0.80f),
                   V2(p.x + std::cos(a) * R * 0.98f, p.y + std::sin(a) * R * 0.98f), RGBA(55, 56, 60, 255), 1.0f * c.s);
     }
@@ -365,7 +366,7 @@ inline void draw(IO& io, Backend& be, V2 pos, V2 avail)
 
     // ---------------- KEYBOARD, SEQ EDIT, BANK ----------------
     key(c, 70, 572, 76, 34, 0, 4, "##kbd", kGray, -1, -1, 1, 0);
-    for (int i = 0; i < 7; ++i) c.b->rectFilled(c.P(122.0f + i * 10.0f, 552), c.P(128.0f + i * 10.0f, 596), cPrint());
+    for (int i = 0; i < 7; ++i) c.b->rectFilled(c.P(122.0f + static_cast<float>(i) * 10.0f, 552), c.P(128.0f + static_cast<float>(i) * 10.0f, 596), cPrint());
     text(c, 60, 668, "SELECT", 14); text(c, 60, 684, "SELECT", 13, 0, true);
     key(c, 60, 722, 70, 34, 0, 3, "##seqedit", kGray);
     led(c, 116, 695, 6, 1); text(c, 128, 686, "SEQ 1", 13, -1); text(c, 167, 687, "LEVEL", 11, -1, true);
@@ -384,8 +385,8 @@ inline void draw(IO& io, Backend& be, V2 pos, V2 avail)
     c.b->line(c.P(1316, 244), c.P(1316, 344), cFrame(), 1.4f * c.s);
     static const char* rng[4] = { "1 OCTAVE", "2 OCTAVE", "3 OCTAVE", "4 OCTAVE" };
     static const char* typ[6] = { "UP", "DOWN", "ALT 1", "ALT 2", "RANDOM", "TRIGGER" };
-    for (int i = 0; i < 4; ++i) text(c, 1277, 248.0f + i * 16.0f, rng[i], 12);
-    for (int i = 0; i < 6; ++i) text(c, 1354, 248.0f + i * 16.0f, typ[i], 12);
+    for (int i = 0; i < 4; ++i) text(c, 1277, 248.0f + static_cast<float>(i) * 16.0f, rng[i], 12);
+    for (int i = 0; i < 6; ++i) text(c, 1354, 248.0f + static_cast<float>(i) * 16.0f, typ[i], 12);
     text(c, 1117, 358, "ON / OFF", 14); text(c, 1193, 358, "LATCH", 14); text(c, 1273, 358, "RANGE", 14); text(c, 1352, 358, "TYPE", 14);
     key(c, 1117, 395, 70, 30, 2, 4, "##arpon", kBlack, 6, 7);
     key(c, 1193, 395, 70, 30, 2, 3, "##arplatch", kBlack, 5, 7);

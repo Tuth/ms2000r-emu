@@ -175,7 +175,7 @@ public:
     uint64_t getFastPathF8() const { return m_fast_path_f8; }
     double getCacheHitRate() const {
         uint64_t total = m_cache_hits + m_cache_misses;
-        return total > 0 ? (double)m_cache_hits / total : 0.0;
+        return total > 0 ? static_cast<double>(m_cache_hits) / static_cast<double>(total) : 0.0;
     }
 };
 
@@ -536,7 +536,7 @@ public:
     uint64_t getTotalInstructionCount() const { return m_total_instruction_count; }
     double getRealInstructionRatio() const { 
         return m_total_instruction_count > 0 ? 
-               (double)m_real_instruction_count / m_total_instruction_count : 0.0; 
+               static_cast<double>(m_real_instruction_count) / static_cast<double>(m_total_instruction_count) : 0.0; 
     }
     void printVerificationStats() const;
     
@@ -620,7 +620,7 @@ public:
         }
         uint32_t old_sp = (d == 7) ? m_registers.sp : 0;
         if (is_high) {
-            m_registers.r[d] = (m_registers.rh[d] << 8) | (m_registers.r[d] & 0x00FF);
+            m_registers.r[d] = static_cast<uint16_t>((m_registers.rh[d] << 8) | (m_registers.r[d] & 0x00FF));
         } else {
             m_registers.r[d] = (m_registers.r[d] & 0xFF00) | m_registers.rl[d];
         }
@@ -821,7 +821,7 @@ public:
                 // Read two bytes from hot memory
                 uint8_t low = m_simd_hot_memory->getHotMemoryByte(address);
                 uint8_t high = m_simd_hot_memory->getHotMemoryByte(address + 1);
-                return (high << 8) | low;
+                return static_cast<uint16_t>((high << 8) | low);
             }
         }
         return readWord(address);
@@ -838,7 +838,7 @@ public:
                 uint8_t b1 = m_simd_hot_memory->getHotMemoryByte(address + 1);
                 uint8_t b2 = m_simd_hot_memory->getHotMemoryByte(address + 2);
                 uint8_t b3 = m_simd_hot_memory->getHotMemoryByte(address + 3);
-                return (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
+                return (uint32_t(b3) << 24) | (uint32_t(b2) << 16) | (uint32_t(b1) << 8) | uint32_t(b0);
             }
         }
         return readLong(address);
@@ -2177,7 +2177,7 @@ private:
             return nullptr;
         }
         
-        bool isInRedZone(uint32_t addr, int zoneSize = 16) const {
+        bool isInRedZone(uint32_t addr, uint32_t zoneSize = 16) const {
             for (const auto& slot : raTaints) {
                 if (slot.active) {
                     for (int i = 0; i < 3; i++) {

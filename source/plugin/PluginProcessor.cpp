@@ -173,7 +173,7 @@ void Ms2kProcessor::timerCallback()
             (unsigned long long)m_runner->renderSilenceFrames(), unsigned(cpu.getProgramCounter()),
             (unsigned long long)cpu.getCycles()));
         juce::String rt;
-        for (int i = 0; i < 8; ++i) if (const auto c = m_diagRt[i].load()) rt << juce::String::toHexString(0xF8 + i).toUpperCase() << "x" << juce::String((juce::int64)c) << " ";
+        for (std::size_t i = 0; i < 8; ++i) if (const auto c = m_diagRt[i].load()) rt << juce::String::toHexString(static_cast<int>(0xF8 + i)).toUpperCase() << "x" << juce::String((juce::int64)c) << " ";
         if (rt.isNotEmpty()) ms2kDiagLog("[MS2K-MIDIOUT] realtime totals: " + rt);
         {   // FREEZE-PC hunt: the keys the panel holds down (a stuck key blocks the program pads) and the LCD
             juce::String held;
@@ -223,6 +223,8 @@ Ms2kProcessor::~Ms2kProcessor()
 #ifdef _WIN32
 extern "C" __declspec(dllexport) int ms2k_liveProcessors() { return g_liveProcessors.load(); }
 #else
+extern "C" __attribute__((visibility("default"))) int ms2k_liveProcessors();
+extern "C" __attribute__((visibility("default"))) int ms2k_createdProcessors();
 extern "C" __attribute__((visibility("default"))) int ms2k_liveProcessors() { return g_liveProcessors.load(); }
 // MAC-4: the AU loader (shim/ms2k_au_shim.cpp) - an engine copy handed to a new instance is busy until this has grown
 extern "C" __attribute__((visibility("default"))) int ms2k_createdProcessors() { return g_createdProcessors.load(); }

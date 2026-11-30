@@ -183,9 +183,9 @@ private:
     bool m_lastEnableByMap[6] = {false,false,false,false,false,false};
     
     // Timeout detection
-    int m_cycleCount = 0;
-    int m_lastActivityCycle = 0;
-    static constexpr int TIMEOUT_CYCLES = 1000;  // 1000 cycles without activity
+    uint32_t m_cycleCount = 0;
+    uint32_t m_lastActivityCycle = 0;
+    static constexpr uint32_t TIMEOUT_CYCLES = 1000;  // 1000 cycles without activity
 };
 
 } // namespace MS2000

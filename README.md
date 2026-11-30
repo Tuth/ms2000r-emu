@@ -183,6 +183,28 @@ builds both instrumented (`MS2K_PGO=GEN`), trains them on the emulated machine (
 plugin CPU, the same audio bit for bit. It needs the firmware for the training and takes ~15 minutes. The profile
 belongs to the exact sources it was trained on - set `-DMS2K_PGO=OFF` again for development builds.
 
+Cleaning (macOS: app, VST3 and AU): `clean` removes every build artifact of a build folder (libraries, executables, the
+app bundle, the plugin bundles) and keeps the configuration and the fetched ImGui/GLFW/JUCE sources, so the next build
+needs no download. The copies installed in `~/Library/Audio/Plug-Ins` are not touched. Run one command per build
+folder (CMake accepts `clean` only on its own); for the plain `build` / `build_vst` folders use that name instead:
+
+```
+cmake --build build.nosync --target clean
+cmake --build build_vst.nosync --target clean
+```
+
+Removing the installed plugin copies:
+
+```
+rm -rf ~/Library/Audio/Plug-Ins/VST3/MS2000R.vst3 ~/Library/Audio/Plug-Ins/Components/MS2000R.component
+```
+
+Full reset - deletes the build folders, the next configure fetches the sources again:
+
+```
+rm -rf build.nosync build_vst.nosync build build_vst
+```
+
 ## Credits
 
 - Written by **Claude** (Anthropic's AI), in a long collaboration with **Tamás Bársony (Tuth)**, who owns the

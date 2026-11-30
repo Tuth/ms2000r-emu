@@ -1,6 +1,5 @@
 ﻿#include "real_lcd_display.h"
 
-#include <cassert>
 #include <iostream>
 
 #define LOG(x) std::cout << "[LCD] " << x << std::endl
@@ -60,7 +59,7 @@ namespace MS2000
 					LOG("LCD Cursor/Display Shift, scrl=" << scrl);
 					m_cursorShift = static_cast<CursorShiftMode>(scrl);
 				}
-				else if((g & 0xec) == 0x28)
+				else if((g & 0xe0) == 0x20)
 				{
 					const int dl = (g >> 4) & 1;
 					const int ft = g & 3;
@@ -99,8 +98,7 @@ namespace MS2000
 				}
 				else
 				{
-					LOG("LCD unknown command");
-					assert(false);
+					LOG("LCD unknown command 0x" << std::hex << static_cast<int>(g) << std::dec << ", ignored");
 				}
 			}
 			else
@@ -209,7 +207,7 @@ namespace MS2000
 						a = 0x53;
 					if(a == 20)
 						a = 19;
-					result = static_cast<uint8_t>(m_dramAddr);
+					result = static_cast<uint8_t>(a);
 				}
 			}
 		}
@@ -252,11 +250,11 @@ namespace MS2000
 	{
 		// This is for testing only - real LCD should be controlled by firmware
 		if (line == 0) {
-			for (int i = 0; i < 20 && i < text.length(); i++) {
+			for (std::size_t i = 0; i < 20 && i < text.length(); i++) {
 				m_dramData[i] = text[i];
 			}
 		} else if (line == 1) {
-			for (int i = 0; i < 20 && i < text.length(); i++) {
+			for (std::size_t i = 0; i < 20 && i < text.length(); i++) {
 				m_dramData[i + 20] = text[i];
 			}
 		}
