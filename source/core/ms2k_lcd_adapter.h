@@ -188,7 +188,7 @@ private:
     uint8_t assembleHighNibble() const {
         // Combine DB4-DB7 from latch into high nibble (bits 7-4)
         // Correct bit positions: DB7=bit7, DB6=bit6, DB5=bit5, DB4=bit4
-        return (m_latch.db7 << 7) | (m_latch.db6 << 6) | (m_latch.db5 << 5) | (m_latch.db4 << 4);
+        return static_cast<uint8_t>((m_latch.db7 << 7) | (m_latch.db6 << 6) | (m_latch.db5 << 5) | (m_latch.db4 << 4));
     }
 
     // Track if Port 5 (DB5-DB7) has been updated since last E pulse

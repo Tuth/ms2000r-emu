@@ -65,7 +65,7 @@ public:
             return m_tickCount * m_config.tickDurationMs;
         } else {
             auto elapsed = std::chrono::steady_clock::now() - m_startTime;
-            return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+            return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
         }
     }
     

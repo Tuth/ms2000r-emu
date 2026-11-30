@@ -141,8 +141,8 @@ public:
     // State capture helpers
     EmulatorSnapshot captureCurrentState() {
         EmulatorSnapshot snapshot;
-        snapshot.timestamp = std::chrono::duration_cast<std::chrono::seconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
+        snapshot.timestamp = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
         return snapshot;
     }
     

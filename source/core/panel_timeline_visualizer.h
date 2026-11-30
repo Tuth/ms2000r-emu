@@ -277,14 +277,14 @@ public:
         Statistics stats;
         stats.totalFrames = m_frameCounter;
         stats.totalDdramWrites = m_ddramWriteCounter;
-        stats.lcdChanges = m_lcdDiffs.size();
+        stats.lcdChanges = static_cast<uint32_t>(m_lcdDiffs.size());
         stats.uptime = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - m_startTime);
         
         // Count recent frames (last 5 seconds)
         auto cutoff = std::chrono::steady_clock::now() - std::chrono::seconds(5);
-        stats.recentFrames = std::count_if(m_panelFrames.begin(), m_panelFrames.end(),
-            [cutoff](const PanelFrame& frame) { return frame.timestamp >= cutoff; });
+        stats.recentFrames = static_cast<uint32_t>(std::count_if(m_panelFrames.begin(), m_panelFrames.end(),
+            [cutoff](const PanelFrame& frame) { return frame.timestamp >= cutoff; }));
         
         return stats;
     }
@@ -301,16 +301,16 @@ private:
         diff.changedPositions.clear();
         
         // Check line 0
-        for (int i = 0; i < 16 && i < (int)diff.line0Before.size() && i < (int)diff.line0After.size(); ++i) {
+        for (std::size_t i = 0; i < 16 && i < diff.line0Before.size() && i < diff.line0After.size(); ++i) {
             if (diff.line0Before[i] != diff.line0After[i]) {
-                diff.changedPositions.push_back(i);
+                diff.changedPositions.push_back(static_cast<uint8_t>(i));
             }
         }
         
         // Check line 1 (add 16 for line 1 positions)
-        for (int i = 0; i < 16 && i < (int)diff.line1Before.size() && i < (int)diff.line1After.size(); ++i) {
+        for (std::size_t i = 0; i < 16 && i < diff.line1Before.size() && i < diff.line1After.size(); ++i) {
             if (diff.line1Before[i] != diff.line1After[i]) {
-                diff.changedPositions.push_back(16 + i);
+                diff.changedPositions.push_back(static_cast<uint8_t>(16 + i));
             }
         }
     }

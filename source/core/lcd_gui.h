@@ -67,7 +67,7 @@ public:
         // the character CODE, all 8 bits. 0x00-0x0F = the 8 CGRAM characters (bit 3 ignored, HD44780U data
         // sheet Table 4 - STATED, not re-read here), 0x10-0xFF = the CG ROM. The old filter kept only 0x00-0x07
         // and 0x20-0x7E and blanked the rest - the firmware's glyph came as another code and was lost.
-        buf_[ln][col] = char(d);
+        buf_[static_cast<std::size_t>(ln)][static_cast<std::size_t>(col)] = char(d);
       }
       stepAddr();
     }
@@ -79,7 +79,7 @@ public:
   LcdGuiSnapshot snapshot() {
     std::lock_guard<std::mutex> lk(m_);
     LcdGuiSnapshot s{};
-    for (int i=0;i<16;i++){ s.line0[i]=buf_[0][i]; s.line1[i]=buf_[1][i]; }
+    for (std::size_t i=0;i<16;i++){ s.line0[i]=buf_[0][i]; s.line1[i]=buf_[1][i]; }
     s.line0[16]=0; s.line1[16]=0;
     s.displayOn = displayOn_; s.cursorOn = cursorOn_; s.blinkOn = blinkOn_;
     auto [ln, col] = mapAddr(ddramAddr_);
@@ -124,7 +124,7 @@ private:
 
   static uint64_t nowMs() {
     using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    return static_cast<uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
   }
 
   void clearUnlocked() {

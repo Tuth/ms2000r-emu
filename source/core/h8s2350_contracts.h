@@ -57,7 +57,7 @@ static inline int16_t be_disp16(MS2000::H8S2350Emulator& emu, uint32_t start_pc)
 
 // Calculate 24-bit masked branch target
 static inline uint32_t ext_branch_target(uint32_t next_pc, int16_t disp16) {
-    return pcMask24(next_pc + (int32_t)disp16);
+    return pcMask24(next_pc + static_cast<uint32_t>(static_cast<int32_t>(disp16)));
 }
 
 // Sprint 1.3: Centralized memory domain classification and penalty system

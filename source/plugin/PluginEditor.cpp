@@ -243,7 +243,7 @@ Ms2kEditor::Ms2kEditor(Ms2kProcessor& p) : AudioProcessorEditor(p), m_proc(p)
     const int w = m_proc.editorW >= 700 ? m_proc.editorW : m_proc.editorWDefault >= 700 ? m_proc.editorWDefault : 1400;
     setResizable(true, true);
     setResizeLimits(700, 380, 3840, 2160);
-    setSize(w, int(std::lround(w * VPanel::kH / VPanel::kW)) + kTabH);
+    setSize(w, int(std::lround(static_cast<float>(w) * VPanel::kH / VPanel::kW)) + kTabH);
     showTab(m_proc.editorTab >= 0 && m_proc.editorTab <= 2 ? m_proc.editorTab : 0);
     if (const char* e = std::getenv("MS2K_EDITORSHOT"); e && *e) { m_shotPath = e; m_testTick = 0; showTab(0); }
     if (const char* e = std::getenv("MS2K_EDITORTEST"); e && *e) m_testMode = e;
@@ -538,7 +538,7 @@ void Ms2kEditor::drawLcd(juce::Graphics& g, juce::Rectangle<float> r)
             for (int c = 0; c < 16; ++c) {
                 const uint8_t ch = uint8_t((ln ? m_lcd.line1 : m_lcd.line0)[c]);
                 if (ch >= 0x20 && ch < 0x7F)
-                    g.drawText(juce::String::charToString(juce::juce_wchar(ch)), juce::Rectangle<float>(ox + c * 6 * dot, oy + ln * 9 * dot, 5 * dot, 8 * dot),
+                    g.drawText(juce::String::charToString(juce::juce_wchar(ch)), juce::Rectangle<float>(ox + static_cast<float>(c) * 6 * dot, oy + static_cast<float>(ln) * 9 * dot, 5 * dot, 8 * dot),
                                juce::Justification::centred, false);
             }
     }
