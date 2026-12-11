@@ -53,6 +53,10 @@ if(WIN32)
 endif()
 
 # DSP56300 submodule
+# The patched dsp56300 sources include <intrin.h> (MSVC only); give GCC/Clang a stand-in.
+if(NOT MSVC)
+    include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/compat)
+endif()
 add_subdirectory(external/dsp56300 ${CMAKE_CURRENT_BINARY_DIR}/dsp56300)
 
 # LINUX-1: GCC/Clang warnings for this project's own code only. Set after add_subdirectory so the
@@ -65,7 +69,11 @@ if(NOT WIN32)
 endif()
 if(NOT MSVC)
     # C++ only (MAC-3: GLFW is C)
-    add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/source/core/platform_compat.h>")
+    # Keep the option and its path in one compiler argument: the repository may live under
+    # macOS paths such as "Application Support".
+    # The source directory is already an include directory below; using the header name
+    # avoids embedding an absolute path whose spaces would be split by the compiler.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include platform_compat.h>")
     # The sources use 256-bit AVX/AVX2 intrinsics (h8s2350_emulator.h, h8s2350_simd_optimizations).
     # MSVC emits them without a switch; GCC/Clang need the target enabled. Same CPU requirement as
     # the Windows build. MAC-1: arm64 (Apple Silicon) takes the scalar paths instead.
@@ -358,6 +366,7 @@ elseif(APPLE)
             COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/Info.plist" "${MS2K_APP}/Contents/Info.plist"
             COMMAND xattr -cr "${MS2K_APP}"   # codesign refuses extended attributes ("detritus")
             COMMAND codesign --force --sign - "${MS2K_APP}"
+            COMMAND sh "${CMAKE_SOURCE_DIR}/cmake/macos/prep.sh" "${MS2K_APP}"
             DEPENDS ms2000_emulator
             COMMENT "Assembling MS2000R.app")
     else()

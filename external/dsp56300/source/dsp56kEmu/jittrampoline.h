@@ -52,6 +52,8 @@ namespace dsp56k
 
 			// 2026-10-13 hunt: hexdump the generated execUntilCycles dispatch - the ASM reads
 			// &funcRecreate from a cell the C++ reads as the block func; decode the real encoding.
+			// x64 only: elsewhere the function is not generated and the pointer is null.
+			if (m_funcExecUntilCycles)
 			{
 				const auto* p = reinterpret_cast<const unsigned char*>(m_funcExecUntilCycles);
 				std::fprintf(stderr, "[TRAMP] execUntilCycles bytes:");

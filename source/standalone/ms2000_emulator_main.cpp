@@ -579,6 +579,10 @@ static bool ms2kFindHome() {
             std::ifstream f(ms2kHomeTxt()); std::string line;
             if (std::getline(f, line) && ok(fs::path(line))) home = line;
         }
+        if (home.empty()) if (const char* h = std::getenv("HOME")) {   // the plugin's file before it moved here
+            std::ifstream f(fs::path(h) / "Library" / "MS2000R" / "home.txt"); std::string line;
+            if (std::getline(f, line) && ok(fs::path(line))) home = line;
+        }
         if (home.empty()) if (const char* h = std::getenv("HOME")) if (ok(fs::path(h) / "Documents" / "MS2000R")) home = fs::path(h) / "Documents" / "MS2000R";
     }
 #endif
