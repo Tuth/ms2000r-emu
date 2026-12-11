@@ -71,7 +71,9 @@ if(NOT MSVC)
     # C++ only (MAC-3: GLFW is C)
     # Keep the option and its path in one compiler argument: the repository may live under
     # macOS paths such as "Application Support".
-    add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include${CMAKE_CURRENT_SOURCE_DIR}/source/core/platform_compat.h>")
+    # The source directory is already an include directory below; using the header name
+    # avoids embedding an absolute path whose spaces would be split by the compiler.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include platform_compat.h>")
     # The sources use 256-bit AVX/AVX2 intrinsics (h8s2350_emulator.h, h8s2350_simd_optimizations).
     # MSVC emits them without a switch; GCC/Clang need the target enabled. Same CPU requirement as
     # the Windows build. MAC-1: arm64 (Apple Silicon) takes the scalar paths instead.
