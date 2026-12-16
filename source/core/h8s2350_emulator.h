@@ -7,6 +7,7 @@
 // PC write tracing default is OFF; define TRACE_PC_WRITES=1 in build flags to enable
 
 #include <cstdint>
+#include <algorithm>      // std::copy (kAdcDefaults)
 #include <vector>
 #include <array>
 #include <functional>
@@ -314,6 +315,9 @@ enum class H8S2350Interrupt {
     // k2.txt: H8S/2350 has no SCI2 (88-91 reserved)
     MAX_INTERRUPTS = 64
 };
+
+bool ms2kModelK();   // MS2K_MODEL=K: the microKORG (X-1110) board, H8S/2320 CPU
+void ms2kSetModel(char model);   // 'R' / 'K': this build is that model, whatever MS2K_MODEL says (before the first ms2kModel*() call)
 
 // H8S/2350 Emulator Class (updated based on MAME)
 class H8S2350Emulator {
@@ -1053,9 +1057,10 @@ public:
         // (per Renesas HEW 2350.dat). The emulator's m_ram buffer is reached through the
         // 0x00F80000-0x00F81FFF window (readByte/writeByte map that to m_ram[addr-0xF80000]).
         // Map the real hardware stack range onto that same window so JSR push and RTS pop
-        // hit the SAME physical bytes. Offset within RAM = (a24 - 0xFFF400).
-        if (a24 >= 0x00FFF400 && a24 <= 0x00FFFFFF) {
-            return 0x00F80000u + (a24 - 0x00FFF400u);
+        // hit the SAME physical bytes. Offset within RAM = (a24 - m_ramLo); the H8S/2320
+        // (microKORG) has 4 KB from 0x00FFEC00, see m_ramLo.
+        if (a24 >= m_ramLo && a24 <= 0x00FFFFFF) {
+            return 0x00F80000u + (a24 - m_ramLo);
         }
         // Legacy bootstrap stack page: 0x00F8_xxxx logical -> 0xFFF8_xxxx physical
         if (a24 >= 0x00F80000 && a24 < 0x00F82000) {
@@ -1296,6 +1301,9 @@ private:
     // Memory
     FlashROM m_flash_rom;                    // 1 MB Flash ROM (MBM29LV800B) @ CS0: 0x00000000-0x000FFFFF
     std::vector<uint8_t> m_ram;
+    // On-chip RAM bottom (top is H'FFFBFF on both): H8S/2350 (MS2000) 2 KB from H'FFF400; H8S/2320
+    // (microKORG, HD6412320VF25) 4 KB from H'FFEC00 - its firmware clears H'FFEC00-FFFBFF at 0x000880.
+    const uint32_t m_ramLo = ms2kModelK() ? 0x00FFEC00u : 0x00FFF400u;
     std::vector<uint8_t> m_cpu_ram;       // 512 KB CPU SRAM (V53C16256LK) at 0x00100000
     std::vector<uint8_t> m_external_memory;  // 2 MB external bus (MA0-20)
     // I/O registers (for compatibility with MAME) - REMOVED DUPLICATE
@@ -1746,6 +1754,9 @@ private:
     // the 5 V tip feed through R27: no plug = full scale, INFERRED from the jack symbol). Found by the firmware's own
     // factory test (FtCtrl / FootSW items waited forever at 0). Nothing plugged in = the defaults below.
     uint16_t m_adc_input[8]     = {0, 0, 0x3FF, 0x3FF, 0, 0, 0, 0};
+    // microKORG (KOD-A40528): AN0 pitch bend (centre), AN1 mod wheel (0), AN2 battery detector (high = OK),
+    // AN3-AN7 knobs 1-5 straight to the pins - no multiplexers. Knobs start centred.
+    void kAdcDefaults() { const uint16_t k[8] = {512, 0, 0x3FF, 512, 512, 512, 512, 512}; std::copy(k, k + 8, m_adc_input); }
 public:
     void setRearAnalog(unsigned an, uint16_t value10) { if (an < 4) m_adc_input[an] = uint16_t(value10 > 1023 ? 1023 : value10); }   // AN0..AN3 (pedal / foot switch)
 private:
@@ -1835,7 +1846,29 @@ public:
     // p.18: IC27 HC138 drives column SS0..SS6 = PORT5 select 0..6 (G2A/G2B low), a closed
     // switch pulls its return line T0..T7 = PORT6 bit 0..7 low through its diode. Thread-safe;
     // held keys are ANDed onto the strap matrix (D51) on every PORT6 read.
+    // microKORG keyboard (KM-37): key 0..36 (lowest C = 0) is matrix position key+3: output (key+3)/8, T (key+3)%8,
+    // on IC24 (BR, first contact) and IC23 (MK, second). A press closes BR, then MK gapMs of EMULATED time later
+    // (the firmware's velocity: 1 ms -> 127, 10 ms -> 64, 200 ms -> 8); a release opens them in reverse. Any thread.
+    void kKey(unsigned key, bool down, double gapMs = 10.0) {
+        if (key > 36) return;
+        std::lock_guard<std::mutex> l(m_kKeyMx);
+        m_kKeyIn.push_back({key, down, uint64_t(gapMs * getClockFrequency() / 1000.0)});
+        m_kKeyPending.store(true, std::memory_order_release);
+    }
+    // microKORG rotary switch on IC22 output `column` (5 BANK SELECT, 4 EDIT SELECT 1, 3 EDIT SELECT 2): exactly
+    // one contact closed, position 0.. -> T0... A dial is never open on the hardware, so the constructor sets
+    // position 0 on all three and a GUI moves them with this (never with setPanelSwitch, which could close two).
+    void setRotaryK(unsigned column, unsigned position) {
+        if (column >= 3 && column <= 5 && position <= 10) m_kHeld[column].store(uint16_t(1u << position));
+    }
+    // microKORG (MS2K_MODEL=K): column = decoder*8 + Y line (0-7 IC22 panel, 8-15 IC24 keyboard BR,
+    // 16-23 IC23 keyboard MK), row = return line T0..T10. See kClosed().
     void setPanelSwitch(unsigned column, unsigned row, bool pressed) {
+        if (ms2kModelK()) {
+            if (column > 23 || row > 10) return;
+            if (pressed) m_kHeld[column].fetch_or(uint16_t(1u << row)); else m_kHeld[column].fetch_and(uint16_t(~(1u << row)));
+            return;
+        }
         if (column > 6 || row > 7) return;
         const uint64_t bit = 1ull << (column * 8 + row);
         if (pressed) m_panelHeld.fetch_or(bit); else m_panelHeld.fetch_and(~bit);
@@ -1851,7 +1884,9 @@ public:
     //    an NPN: LED (n, m) is lit while ADSEL = n and LDm = 1. The firmware multiplexes a row every 2 ms, so
     //    what an eye sees is the duty: panelLeds() returns, per LED, the lit share of its row's time since
     //    the previous call.
+    // microKORG: setPanelKnob(0, n, v) sets ANn directly (see kAdcDefaults); AN2, the battery detector, is not a control.
     void setPanelKnob(unsigned mux, unsigned x, uint16_t value10) {
+        if (ms2kModelK()) { if (mux == 0 && x < 8 && x != 2) m_adc_input[x] = uint16_t(value10 > 1023 ? 1023 : value10); return; }
         if (mux < 4 && x < 8) m_knob[mux][x].store(uint16_t(value10 > 1023 ? 1023 : value10), std::memory_order_relaxed);
     }
     // MIDI OUT (2026-09-27): every byte the firmware writes to TDR1 (SCI1 = MIDI OUT, KOD-A30411 TXD1 pin 60),
@@ -1874,7 +1909,7 @@ public:
             }
         };
         scan(m_cpu_ram, "cpu_ram", H8S2350MemoryMap::CPU_RAM_START);
-        scan(m_ram, "onchip_ram", 0xFFF400u);
+        scan(m_ram, "onchip_ram", m_ramLo);
         scan(m_external_memory, "external", 0u);
         fflush(stdout);
     }
@@ -1892,7 +1927,7 @@ private:
     // BUS-DATA-STATES (see busInsnStates in the .cpp)
     void     busRecord(uint32_t address, bool word, bool write) {
         address &= 0xFFFFFFu;
-        if (address >= 0xF80000u && (address < 0xF82000u || address >= 0xFFF400u)) return;   // on-chip (and its alias)
+        if (address >= 0xF80000u && (address < 0xF82000u || address >= m_ramLo)) return;   // on-chip (and its alias)
         if (address - m_busPc0 < m_busInsnSize) return;               // the executor re-reading its instruction
         if (m_busRecN < kBusRecMax) m_busRec[m_busRecN++] = { address, uint8_t((write ? 1u : 0u) | (word ? 2u : 0u)) };
         else ++m_busRecLost;
@@ -1910,6 +1945,18 @@ private:
     uint64_t m_busRecLost = 0, m_busDataNextPrint = 0;
     uint64_t m_bsBase = 0, m_bsOld = 0, m_bsFetch = 0, m_bsData = 0, m_bsIdle = 0, m_bsRefresh = 0;
     std::atomic<uint64_t> m_panelHeld{0};
+    std::atomic<uint16_t> m_kHeld[24] = {};   // microKORG: closed T0-T10 contacts per decoder output
+    struct KKeyEv { unsigned key; bool down; uint64_t gap; };
+    struct KKeyDue { uint64_t at; unsigned col, row; bool closed; };
+    std::mutex m_kKeyMx; std::vector<KKeyEv> m_kKeyIn; std::atomic<bool> m_kKeyPending{false};   // kKey() requests
+    std::vector<KKeyDue> m_kKeyDue;           // CPU thread: second contacts waiting for their cycle
+    void kKeyStep();
+    // microKORG (KOD-A40524/A40528): G2 = PF0 enables IC22 (panel) when high, else the keyboard pair, where
+    // G1 = P13 picks IC24 BR (high) or IC23 MK (low); C/B/A = P12..P10 pick the output. Returns the closed lines.
+    uint16_t kClosed() const {
+        const unsigned dec = (m_io_registers.PFDR & 1u) ? 0u : (m_p1dr & 0x08u) ? 1u : 2u;
+        return m_kHeld[dec * 8 + (m_p1dr & 7u)].load(std::memory_order_relaxed);
+    }
     uint8_t  m_sci0_tsr = 0;    // the byte in TSR (loaded from TDR by sci0TryLoadTsr)
     bool     m_dmacWritingTdr = false;   // BUG108: set while the DMAC performs its write
     std::unique_ptr<DSP56362Emulator> m_dsp;   // null = not built (ROM missing / MS2K_DSP=off)

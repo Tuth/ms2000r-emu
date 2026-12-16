@@ -14,6 +14,7 @@
 #include "imgui_impl_dx11.h"
 
 #include "gui_platform.h"
+namespace MS2000 { bool ms2kModelK(); }   // core/h8s2350_emulator.cpp: the microKORG (PRG-1: .prg in the open dialog)
 #include <cstdio>
 #include <cstdint>
 #include <vector>
@@ -164,7 +165,10 @@ bool fileDialog(bool saving, std::string& out)
 {
     char file[MAX_PATH] = {};
     OPENFILENAMEA ofn{}; ofn.lStructSize = sizeof ofn; ofn.hwndOwner = g_hwnd;
-    ofn.lpstrFilter = "SysEx (*.syx)\0*.syx\0All files\0*.*\0"; ofn.lpstrFile = file; ofn.nMaxFile = MAX_PATH;
+    // PRG-1: the microKORG also opens Sound Editor .prg files
+    ofn.lpstrFilter = !saving && MS2000::ms2kModelK() ? "SysEx / microKORG program (*.syx;*.prg)\0*.syx;*.prg\0All files\0*.*\0"
+                                                      : "SysEx (*.syx)\0*.syx\0All files\0*.*\0";
+    ofn.lpstrFile = file; ofn.nMaxFile = MAX_PATH;
     ofn.lpstrDefExt = "syx";
     ofn.Flags = OFN_NOCHANGEDIR | (saving ? OFN_OVERWRITEPROMPT : (OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST));
     if (!(saving ? GetSaveFileNameA(&ofn) : GetOpenFileNameA(&ofn))) return false;

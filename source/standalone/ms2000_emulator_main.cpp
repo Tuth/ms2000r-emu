@@ -629,7 +629,13 @@ int main(int argc, char** argv) {
         std::cout << "[HOME] " << std::filesystem::current_path().string() << std::endl;
     }
 #endif
-    
+    // microKORG: MS2K_MODEL from the image when the user has not set it (rom_paths.h detectModel); the MS2000's own
+    // default (no variable = the keyboard MS2000, PA5 high) is unchanged.
+    if (!std::getenv("MS2K_MODEL") && ms2k::romExists("flash.bin") && ms2k::detectModel("flash.bin") == 'K') {
+        _putenv_s("MS2K_MODEL", "K");
+        std::cout << "[MODEL] flash.bin is a microKORG image - MS2K_MODEL=K" << std::endl;
+    }
+
     // Sprint 1.4: Set global cycle reporting flag
     g_printCycles = config.cycles;
     

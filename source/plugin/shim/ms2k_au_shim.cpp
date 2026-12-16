@@ -21,6 +21,17 @@
 #include <mutex>
 #include <string>
 
+// MULTI-MODEL: the plugin this loader fronts (CMake ms2k_add_multi) - its name, and the factory its Info.plist names:
+// JUCE's, the PRODUCT_NAME as a C identifier + "AUFactory" (JUCEUtils.cmake AU_EXPORT_PREFIX + "Factory").
+#ifndef MS2K_SHIM_NAME
+#define MS2K_SHIM_NAME "MS2000R"
+#endif
+#ifndef MS2K_SHIM_AU_FACTORY
+#define MS2K_SHIM_AU_FACTORY MS2000RAUFactory
+#endif
+#define MS2K_SHIM_STR2(x) #x
+#define MS2K_SHIM_STR(x) MS2K_SHIM_STR2(x)
+
 namespace {
 
 typedef AudioComponentPlugInInterface* (*FactoryProc)(const AudioComponentDescription*);
@@ -51,14 +62,14 @@ std::string parentDir(const std::string& p)
 }
 
 // <component>/Contents/MacOS/MS2000R -> <component>/Contents/Resources/MS2000R_engine
-std::string enginePath() { return parentDir(parentDir(modulePath())) + "/Resources/MS2000R_engine"; }
+std::string enginePath() { return parentDir(parentDir(modulePath())) + "/Resources/" MS2K_SHIM_NAME "_engine"; }
 
 std::string tempDir()
 {
     const char* t = std::getenv("TMPDIR");
     std::string d = t && *t ? t : "/tmp/";
     if (d.back() != '/') d += '/';
-    d += "MS2000R_au_engines";
+    d += MS2K_SHIM_NAME "_au_engines";
     std::error_code ec; std::filesystem::create_directories(d, ec);
     return d;
 }
@@ -75,7 +86,7 @@ bool loadCopy(EngineCopy& c)
 {
     c.module = dlopen(c.path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!c.module) return false;
-    c.factory = reinterpret_cast<FactoryProc>(dlsym(c.module, "MS2000RAUFactory"));
+    c.factory = reinterpret_cast<FactoryProc>(dlsym(c.module, MS2K_SHIM_STR(MS2K_SHIM_AU_FACTORY)));
     c.live = reinterpret_cast<CountProc>(dlsym(c.module, "ms2k_liveProcessors"));
     c.created = reinterpret_cast<CountProc>(dlsym(c.module, "ms2k_createdProcessors"));
     if (!c.factory) { dlclose(c.module); c.module = nullptr; return false; }
@@ -86,7 +97,7 @@ EngineCopy* first()   // the engine file in the bundle
 {
     if (!g_copies.empty()) return g_copies[0].module ? &g_copies[0] : nullptr;
     // the engine finds the MS2000 folder above the plugin binary (PUBLIC-1); a copy in $TMPDIR must look above this file
-    setenv("MS2K_PLUGIN_BINARY", modulePath().c_str(), 1);
+    setenv("MS2K_PLUGIN_BINARY_" MS2K_SHIM_NAME, modulePath().c_str(), 1);
     cleanStaleCopies();
     EngineCopy c;
     c.path = enginePath();
@@ -116,7 +127,7 @@ bool isFree(const EngineCopy& c)
 
 } // namespace
 
-extern "C" __attribute__((visibility("default"))) AudioComponentPlugInInterface* MS2000RAUFactory(const AudioComponentDescription* desc)
+extern "C" __attribute__((visibility("default"))) AudioComponentPlugInInterface* MS2K_SHIM_AU_FACTORY(const AudioComponentDescription* desc)
 {
     std::lock_guard<std::mutex> l(g_lock);
     if (!first()) return nullptr;

@@ -29,10 +29,12 @@ namespace {
 std::atomic<bool> g_machineTaken{ false };
 std::atomic<int> g_liveProcessors{ 0 };   // MULTI-1: read by the loader module (ms2k_liveProcessors)
 std::atomic<int> g_createdProcessors{ 0 };   // MAC-4: ever constructed here - the AU loader's "handed out and opened"
-constexpr uint32_t kEditBufferAddr = 0x402E0Eu;
+// microKORG (MS2K_MODEL=K): its own DRAM layout, found with MS2K_FINDBYTES. The program
+// bank (kProgramBankOffset), the 254-byte program and the global data in flash are where the MS2000 has them.
+uint32_t editBufferAddr() { return MS2000::ms2kModelK() ? 0x4027B8u : 0x402E0Eu; }
 constexpr uint32_t kProgramBankOffset = 0xA0400u;
 constexpr size_t kProgramBytes = 254;
-constexpr uint32_t kGlobalBufferAddr = 0x403206u;
+uint32_t globalBufferAddr() { return MS2000::ms2kModelK() ? 0x402BB0u : 0x403206u; }
 constexpr uint32_t kGlobalFlashOffset = 0xA0010u;
 constexpr size_t kGlobalBytes = 200;
 constexpr size_t kGlobalSysExByte = 16;   // TABLE 6 GLOBAL PARAMETER: byte 16 bit 7 = SystemEx filter (0 Dis, 1 Ena)
@@ -53,7 +55,7 @@ bool validEditBuffer(const std::vector<uint8_t>& p)
         if (p[i] < 0x20 || p[i] >= 0x7F) return false;
         hasName = hasName || p[i] != 0x20;
     }
-    return hasName;
+    return hasName || MS2000::ms2kModelK();   // the microKORG v1.03 factory programs have blank names
 }
 
 bool validGlobalData(const std::vector<uint8_t>& p)
@@ -79,28 +81,36 @@ int findProgram(const std::vector<uint8_t>& p, const uint8_t* flash)
     return found;
 }
 
+// MULTI-MODEL: a folder whose flash.bin is the other synth's image is not this plugin's (rom_paths.h detectModel)
+bool otherModel(const juce::File& d)
+{
+    const juce::File f = d.getChildFile("flash.bin");
+    return f.existsAsFile() && ms2k::detectModel(std::filesystem::path(f.getFullPathName().toWideCharPointer())) != (MS2K_PLUGIN_MICROKORG ? 'K' : 'R');
+}
 bool validHome(const juce::File& d)
 {
     // BOOTROM-1: the public boot-362.bin is enough - the emulator corrects its two words in memory.
     // ROM-PATHS-1: beside flash.bin or in its "full FW" subfolder (rom_paths.h)
-    return ms2k::hasRoms(std::filesystem::path(d.getFullPathName().toWideCharPointer()));
+    return ms2k::hasRoms(std::filesystem::path(d.getFullPathName().toWideCharPointer())) && !otherModel(d);
 }
 juce::String missingRoms(const juce::File& d)
 {
+    if (otherModel(d)) return juce::String("its flash.bin is ") + (MS2K_PLUGIN_MICROKORG ? "an MS2000" : "a microKORG") + " image - this is the " MS2K_PLUGIN_NAME " plugin";
     return juce::String(ms2k::missingRoms(std::filesystem::path(d.getFullPathName().toWideCharPointer())));
 }
 // HOME-1 (2026-10-01): the folder picked in Settings, kept for every instance and project
-juce::File homeSetting() { return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("MS2000R").getChildFile("home.txt"); }
+juce::File homeSetting() { return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile(MS2K_PLUGIN_NAME).getChildFile("home.txt"); }
 
 juce::File findHome()
 {
     juce::StringArray cands;
     if (const char* e = std::getenv("MS2K_HOME"); e && *e) cands.add(e);
     if (homeSetting().existsAsFile()) cands.add(homeSetting().loadFileAsString().trim());
-    cands.add(juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("MS2000R").getFullPathName());
+    cands.add(juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(MS2K_PLUGIN_NAME).getFullPathName());
     // PUBLIC-1: the folders above the plugin binary (...\X\VST3\MS2000R.vst3\Contents\x86_64-win\MS2000R.vst3 -> X)
-    // MULTI-1: an engine copy runs from %TEMP%; the loader module names the real plugin binary in MS2K_PLUGIN_BINARY
-    const auto loader = juce::SystemStats::getEnvironmentVariable("MS2K_PLUGIN_BINARY", {});
+    // MULTI-1: an engine copy runs from %TEMP%; the loader module names the real plugin binary in MS2K_PLUGIN_BINARY_<name>
+    // (MULTI-MODEL: per plugin - the variable is the process's, and an MS2000R and a microKORG loader may both be in it)
+    const auto loader = juce::SystemStats::getEnvironmentVariable("MS2K_PLUGIN_BINARY_" MS2K_PLUGIN_NAME, {});
     const juce::File binary = loader.isNotEmpty() ? juce::File(loader) : juce::File::getSpecialLocation(juce::File::currentExecutableFile);
     for (auto d = binary.getParentDirectory(); d.exists() && cands.size() < 16; d = d.getParentDirectory()) {
         cands.add(d.getFullPathName());
@@ -121,13 +131,19 @@ Ms2kProcessor::Ms2kProcessor()
 {
     ++g_liveProcessors;
     ++g_createdProcessors;
+    // MULTI-MODEL: this plugin is one model, set in its own copy of the core before anything reads it (the parameters
+    // and the panel depend on it) - not through MS2K_MODEL, which the other plugin in the same host would share.
+    // The MS2000R still honours a user's MS2K_MODEL (its diagnostics); the microKORG is always the microKORG.
+    if (MS2K_PLUGIN_MICROKORG || !std::getenv("MS2K_MODEL")) MS2000::ms2kSetModel(MS2K_PLUGIN_MICROKORG ? 'K' : 'R');
+    if (MS2000::ms2kModelK()) { m_paramDefs = ms2kparams::kParamsK; m_nParams = ms2kparams::kCountK; }
     for (auto& m : knobs) for (auto& v : m) v = 512;     // every pot at its centre, as the standalone's default
+    if (MS2000::ms2kModelK()) knobs[0][1] = 0;           // microKORG: AN1 is the mod wheel, at rest at 0
     loadGlobalSettings();                                // SETTINGS-1
     // AUTOMATION-1: one host parameter per physical control (panel_params.h)
     for (auto& r : m_knobParam) for (auto& v : r) v = -1;
     for (auto& r : m_keyParam) for (auto& v : r) v = -1;
-    for (int i = 0; i < ms2kparams::kCount; ++i) {
-        const auto& d = ms2kparams::kParams[i];
+    for (int i = 0; i < m_nParams; ++i) {
+        const auto& d = m_paramDefs[i];
         const juce::ParameterID pid{ d.id, 1 };
         juce::RangedAudioParameter* p = nullptr;
         if (d.kind == ms2kparams::kKey || d.kind == ms2kparams::kMic) p = new juce::AudioParameterBool(pid, d.name, false);
@@ -231,6 +247,7 @@ extern "C" __attribute__((visibility("default"))) int ms2k_createdProcessors() {
 void Ms2kProcessor::stopMachine()
 {
     if (m_runner) {
+        if (m_home != juce::File()) m_home.setAsCurrentWorkingDirectory();   // MULTI-MODEL: its NVRAM into its own folder
         m_runner->getEmulator().setMidiOutSink(nullptr);
         m_runner->stop();
         m_runner.reset();
@@ -267,6 +284,19 @@ void Ms2kProcessor::applyPanel()
     applyInputStage(); applyDac(); applyVolume();
     for (unsigned c = 0; c < 8; ++c) for (unsigned r = 0; r < 8; ++r)
         if (m_swHeld[c][r]) m_runner->getEmulator().setPanelSwitch(c, r, true);
+    if (MS2000::ms2kModelK()) for (unsigned i = 0; i < 3; ++i) m_runner->getEmulator().setRotaryK(3 + i, dial[i]);
+}
+
+void Ms2kProcessor::setDial(unsigned out, unsigned pos)
+{
+    if (out < 3 || out > 5) return;
+    dial[out - 3] = uint8_t(pos);
+    if (m_runner) m_runner->getEmulator().setRotaryK(out, pos);
+}
+
+void Ms2kProcessor::keyboardKey(unsigned key, bool down, float gapMs)
+{
+    if (m_runner) m_runner->getEmulator().kKey(key, down, gapMs);
 }
 
 void Ms2kProcessor::clearStreams()
@@ -279,7 +309,7 @@ void Ms2kProcessor::clearStreams()
 // ---- AUTOMATION-1 ----
 float Ms2kProcessor::panelValue(int i) const
 {
-    const auto& d = ms2kparams::kParams[i];
+    const auto& d = m_paramDefs[i];
     switch (d.kind) {
     case ms2kparams::kKnob:   return float(knobs[d.a][d.b]) / 1023.0f;
     case ms2kparams::kKey:    return m_swHeld[d.a][d.b] ? 1.0f : 0.0f;
@@ -293,7 +323,7 @@ float Ms2kProcessor::panelValue(int i) const
 
 void Ms2kProcessor::syncParams()
 {
-    for (int i = 0; i < ms2kparams::kCount; ++i) {
+    for (int i = 0; i < m_nParams; ++i) {
         const float v = panelValue(i);
         m_applied[size_t(i)].store(v);
         if (std::abs(m_params[size_t(i)]->getValue() - v) > 1.0e-6f) m_params[size_t(i)]->setValueNotifyingHost(v);
@@ -305,11 +335,11 @@ void Ms2kProcessor::syncParams()
 void Ms2kProcessor::pollParams(bool live)
 {
     bool stage = false;
-    for (int i = 0; i < ms2kparams::kCount; ++i) {
+    for (int i = 0; i < m_nParams; ++i) {
         const float v = m_params[size_t(i)]->getValue();
         if (std::abs(v - m_applied[size_t(i)].load(std::memory_order_relaxed)) <= 1.0e-6f) continue;
         m_applied[size_t(i)].store(v, std::memory_order_relaxed);
-        const auto& d = ms2kparams::kParams[i];
+        const auto& d = m_paramDefs[i];
         switch (d.kind) {
         case ms2kparams::kKnob: {
             const uint16_t q = uint16_t(juce::jlimit(0, 1023, int(v * 1023.0f + 0.5f)));
@@ -351,7 +381,7 @@ void Ms2kProcessor::userKey(unsigned col, unsigned row, bool down)
             m_projectAudioInThru = row == 4;
         }
     }
-    if (down) rememberScreenKey(col, row);
+    if (down && !MS2000::ms2kModelK()) rememberScreenKey(col, row);   // LCD pages: the MS2000 only
     setSwitch(col, row, down);
     if (col < 8 && row < 8) userParam(m_keyParam[col][row], down ? 1.0f : 0.0f);
 }
@@ -379,15 +409,15 @@ void Ms2kProcessor::rememberScreenKey(unsigned col, unsigned row)
 void Ms2kProcessor::userVolume()
 {
     applyVolume();
-    for (int i = 0; i < ms2kparams::kCount; ++i)
-        if (ms2kparams::kParams[i].kind == ms2kparams::kVolume) userParam(i, volume);
+    for (int i = 0; i < m_nParams; ++i)
+        if (m_paramDefs[i].kind == ms2kparams::kVolume) userParam(i, volume);
 }
 
 void Ms2kProcessor::userInputs()
 {
     applyInputStage();
-    for (int i = 0; i < ms2kparams::kCount; ++i) {
-        const auto k = ms2kparams::kParams[i].kind;
+    for (int i = 0; i < m_nParams; ++i) {
+        const auto k = m_paramDefs[i].kind;
         if (k == ms2kparams::kIn1 || k == ms2kparams::kIn2 || k == ms2kparams::kMic) {
             const float v = panelValue(i);
             if (std::abs(m_params[size_t(i)]->getValue() - v) > 1.0e-6f) userParam(i, v);
@@ -398,7 +428,7 @@ void Ms2kProcessor::userInputs()
 void Ms2kProcessor::endUserEdits()
 {
     if (!m_anyGesture) return;
-    for (int i = 0; i < ms2kparams::kCount; ++i)
+    for (int i = 0; i < m_nParams; ++i)
         if (m_gesture[size_t(i)]) { m_params[size_t(i)]->endChangeGesture(); m_gesture[size_t(i)] = false; }
     m_anyGesture = false;
 }
@@ -417,7 +447,7 @@ void Ms2kProcessor::powerSwitchPoll()
         m_haveProjectFlash = true;
         std::vector<uint8_t> edit(kProgramBytes);
         for (size_t i = 0; i < edit.size(); ++i)
-            edit[i] = m_runner->getEmulator().peekExternal(kEditBufferAddr + uint32_t(i));
+            edit[i] = m_runner->getEmulator().peekExternal(editBufferAddr() + uint32_t(i));
         if (validEditBuffer(edit)) {
             std::lock_guard<std::mutex> e(m_editBufferMx);
             m_projectProgram = findProgram(edit, f.data());
@@ -425,7 +455,7 @@ void Ms2kProcessor::powerSwitchPoll()
         }
         std::vector<uint8_t> global(kGlobalBytes);
         for (size_t i = 0; i < global.size(); ++i)
-            global[i] = m_runner->getEmulator().peekExternal(kGlobalBufferAddr + uint32_t(i));
+            global[i] = m_runner->getEmulator().peekExternal(globalBufferAddr() + uint32_t(i));
         {
             std::lock_guard<std::mutex> g(m_globalDataMx);
             if (m_sysexForced) global[kGlobalSysExByte] &= 0x7Fu;   // STATE-RECALL-2
@@ -453,11 +483,11 @@ bool Ms2kProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 bool Ms2kProcessor::bootMachine()
 {
     m_bootTried = true;
-    if (g_machineTaken.exchange(true)) { setStatus("Only one MS2000R can run in a process."); return false; }
+    if (g_machineTaken.exchange(true)) { setStatus("Only one " MS2K_PLUGIN_NAME " can run in a process."); return false; }
     m_owner = true;
     m_home = findHome();
     if (m_home == juce::File()) {
-        setStatus("The MS2000 folder (flash.bin + boot-362.bin, the latter beside it or in its 'full FW' subfolder) was not found - Settings: Choose the MS2000 folder.");
+        setStatus("The " MS2K_PLUGIN_NAME " folder (flash.bin + boot-362.bin, the latter beside it or in its 'full FW' subfolder) was not found - Settings: Choose the folder.");
         return false;
     }
     m_home.setAsCurrentWorkingDirectory();
@@ -475,7 +505,7 @@ bool Ms2kProcessor::chooseHome(const juce::File& d)
     if (m_runner) { setStatus("Saved: " + d.getFullPathName() + " - used from the next start"); return true; }
     if (!m_bootTried) { setStatus("Saved: " + d.getFullPathName()); return true; }   // prepareToPlay boots from it
     if (!m_owner) {
-        if (g_machineTaken.exchange(true)) { setStatus("Only one MS2000R can run in a process."); return false; }
+        if (g_machineTaken.exchange(true)) { setStatus("Only one " MS2K_PLUGIN_NAME " can run in a process."); return false; }
         m_owner = true;
     }
     std::lock_guard<std::mutex> l(m_machineMx);
@@ -487,6 +517,9 @@ bool Ms2kProcessor::chooseHome(const juce::File& d)
 
 bool Ms2kProcessor::startMachine()
 {
+    // MULTI-MODEL: the emulator opens its ROMs by relative path and the working directory is the whole process's -
+    // another plugin of this source in the same host may have moved it since bootMachine()
+    if (m_home != juce::File()) m_home.setAsCurrentWorkingDirectory();
     m_machineStartFrame.store(m_frames.load(std::memory_order_relaxed), std::memory_order_relaxed);
     MS2000::Ms2kConfig cfg;
     cfg.romPath = "flash.bin";
@@ -570,7 +603,7 @@ void Ms2kProcessor::releaseForcedSysEx()
     m_sysexForced = false;
     if (m_runner) {
         auto& cpu = m_runner->getEmulator();
-        cpu.pokeExternal(kGlobalBufferAddr + uint32_t(kGlobalSysExByte), uint8_t(cpu.peekExternal(kGlobalBufferAddr + uint32_t(kGlobalSysExByte)) & 0x7Fu));
+        cpu.pokeExternal(globalBufferAddr() + uint32_t(kGlobalSysExByte), uint8_t(cpu.peekExternal(globalBufferAddr() + uint32_t(kGlobalSysExByte)) & 0x7Fu));
     }
 }
 
@@ -609,7 +642,7 @@ void Ms2kProcessor::restoreProjectEditBuffer()
 
     std::vector<uint8_t> live(kProgramBytes);
     for (size_t i = 0; i < live.size(); ++i)
-        live[i] = m_runner->getEmulator().peekExternal(kEditBufferAddr + uint32_t(i));
+        live[i] = m_runner->getEmulator().peekExternal(editBufferAddr() + uint32_t(i));
     if (!validEditBuffer(live)) return;
 
     std::string name;
@@ -1053,9 +1086,9 @@ void Ms2kProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
 static juce::PropertiesFile::Options settingsOptions()
 {
     juce::PropertiesFile::Options o;
-    o.applicationName = "MS2000R";
+    o.applicationName = MS2K_PLUGIN_NAME;
     o.filenameSuffix = "settings";
-    o.folderName = "MS2000R";
+    o.folderName = MS2K_PLUGIN_NAME;
     o.osxLibrarySubFolder = "Application Support";
     return o;
 }
@@ -1105,6 +1138,7 @@ void Ms2kProcessor::getStateInformation(juce::MemoryBlock& dest)
     juce::String k;
     for (int i = 0; i < 32; ++i) k << (i ? "," : "") << int(knobs[i / 8][i % 8]);
     t.setProperty("knobs", k, nullptr);
+    t.setProperty("dials", juce::String(int(dial[0])) + "," + juce::String(int(dial[1])) + "," + juce::String(int(dial[2])), nullptr);   // microKORG
     t.setProperty("in1", in1, nullptr); t.setProperty("in2", in2, nullptr); t.setProperty("volume", volume, nullptr);
     t.setProperty("mic2", mic2, nullptr); t.setProperty("dac20", dac20, nullptr);
     t.setProperty("editorW", editorW, nullptr); t.setProperty("editorTab", editorTab, nullptr);
@@ -1128,7 +1162,7 @@ void Ms2kProcessor::getStateInformation(juce::MemoryBlock& dest)
     if (edit.empty() && m_runner) {
         edit.resize(kProgramBytes);
         for (size_t i = 0; i < edit.size(); ++i)
-            edit[i] = m_runner->getEmulator().peekExternal(kEditBufferAddr + uint32_t(i));
+            edit[i] = m_runner->getEmulator().peekExternal(editBufferAddr() + uint32_t(i));
         if (!validEditBuffer(edit)) edit.clear();
         else program = findProgram(edit, m_runner->getEmulator().getFlashROM().data());
     }
@@ -1144,7 +1178,7 @@ void Ms2kProcessor::getStateInformation(juce::MemoryBlock& dest)
     if (m_runner) {
         global.resize(kGlobalBytes);
         for (size_t i = 0; i < global.size(); ++i)
-            global[i] = m_runner->getEmulator().peekExternal(kGlobalBufferAddr + uint32_t(i));
+            global[i] = m_runner->getEmulator().peekExternal(globalBufferAddr() + uint32_t(i));
         if (!validGlobalData(global)) global.clear();
         else { std::lock_guard<std::mutex> l(m_globalDataMx); if (m_sysexForced) global[kGlobalSysExByte] &= 0x7Fu; }   // STATE-RECALL-2
     }
@@ -1204,6 +1238,8 @@ void Ms2kProcessor::setStateInformation(const void* data, int size)
     if (!t.hasType("MS2000R")) return;
     juce::StringArray k; k.addTokens(t.getProperty("knobs").toString(), ",", "");
     for (int i = 0; i < 32 && i < k.size(); ++i) knobs[i / 8][i % 8] = uint16_t(juce::jlimit(0, 1023, k[i].getIntValue()));
+    juce::StringArray dl; dl.addTokens(t.getProperty("dials").toString(), ",", "");
+    for (int i = 0; i < 3 && i < dl.size(); ++i) dial[i] = uint8_t(juce::jlimit(0, i == 2 ? 7 : 10, dl[i].getIntValue()));
     in1 = float(double(t.getProperty("in1", 1.0))); in2 = float(double(t.getProperty("in2", 1.0)));
     volume = float(double(t.getProperty("volume", 1.0)));
     mic2 = bool(t.getProperty("mic2", false)); dac20 = bool(t.getProperty("dac20", false));
@@ -1233,7 +1269,7 @@ void Ms2kProcessor::setStateInformation(const void* data, int size)
     bool sameGlobal = true;
     if (m_runner && !global.empty()) {
         for (size_t i = 0; i < global.size() && sameGlobal; ++i)
-            sameGlobal = global[i] == m_runner->getEmulator().peekExternal(kGlobalBufferAddr + uint32_t(i));
+            sameGlobal = global[i] == m_runner->getEmulator().peekExternal(globalBufferAddr() + uint32_t(i));
     }
     const bool audioInThru = bool(t.getProperty("audioInThru", false));
     bool sameAudioInThru = true;

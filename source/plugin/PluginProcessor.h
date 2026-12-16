@@ -10,6 +10,15 @@
 #include "core/ms2000_runner.h"
 #include "core/syx_tool.h"
 #include "panel_params.h"
+
+// MULTI-MODEL: one source, two plugins (source/plugin/CMakeLists.txt ms2k_add_plugin): its name - also the folder of
+// its settings, its ROM-folder choice (home.txt) and its default Documents folder - and its model.
+#ifndef MS2K_PLUGIN_NAME
+#define MS2K_PLUGIN_NAME "MS2000R"
+#endif
+#ifndef MS2K_PLUGIN_MICROKORG
+#define MS2K_PLUGIN_MICROKORG 0
+#endif
 #include "core/master_vr.h"
 #include <array>
 
@@ -27,7 +36,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "MS2000R"; }
+    const juce::String getName() const override { return MS2K_PLUGIN_NAME; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
@@ -82,6 +91,11 @@ public:
     // gesture that endUserEdits() closes (mouse up). Nothing else moves a parameter.
     void userKnob(unsigned mux, unsigned x, uint16_t v);
     void userKey(unsigned col, unsigned row, bool down);
+    // microKORG (MS2K_MODEL=K): the dials on IC22 outputs 3..5 (EDIT SELECT 2, EDIT SELECT 1, BANK SELECT; kept in
+    // the project) and the keyboard (key 0..36, BR->MK gap = velocity)
+    uint8_t dial[3] = {};
+    void setDial(unsigned out, unsigned pos);
+    void keyboardKey(unsigned key, bool down, float gapMs);
     void userVolume();
     void userInputs();                       // in1, in2, mic2
     void endUserEdits();
@@ -130,6 +144,8 @@ private:
     std::array<bool, ms2kparams::kCount> m_gesture{};
     bool m_anyGesture = false;
     int m_knobParam[4][8], m_keyParam[8][8];
+    const ms2kparams::Param* m_paramDefs = ms2kparams::kParams;   // the model's list (panel_params.h)
+    int m_nParams = ms2kparams::kCount;
     float panelValue(int i) const;           // the panel's control i, 0..1
     void syncParams();                       // parameters := the panel (construction, project load)
     void pollParams(bool live);              // audio thread: a changed parameter moves its control
