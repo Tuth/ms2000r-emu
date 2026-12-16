@@ -188,7 +188,6 @@ H8S2350Emulator::H8S2350Emulator()
     // Real HW does not zero RAM; the FW's 0xAF94 status poll (bits of 0x402E1E in DRAM)
     // is satisfied by uninitialized-bus 0x55 - with 0x00 it spins forever.
     m_ram.resize(H8S2350MemoryMap::RAM_SIZE, 0x55);             // 8 KB internal RAM (like H8S/2357)
-    if (ms2kModelK()) { kAdcDefaults(); for (unsigned col = 3; col <= 5; ++col) setRotaryK(col, 0); }
     m_cpu_ram.resize(H8S2350MemoryMap::CPU_RAM_SIZE, 0x55);     // 512 KB CPU SRAM (V53C16256LK)
     m_external_memory.resize(H8S2350MemoryMap::EXTERNAL_MEMORY_SIZE, 0x55); // 2 MB external bus (MA0-20)
     // I/O registers are now struct-based, initialized in initializeIORegisters()
@@ -196,7 +195,19 @@ H8S2350Emulator::H8S2350Emulator()
     // Initialize GPIO state tracking
     m_ddr_registers.resize(0x100, 0x00);                        // DDR registers (all inputs initially)
     m_port_registers.resize(0x100, 0x00);                       // Port registers
-    
+
+    // microKORG: the panel must read as an idle real unit before the firmware's first boot-time A/D and
+    // switch-matrix scans; the GUI / plugin move the controls afterwards.
+    //  - A/D: m_adc_input's defaults are the MS2000's rear inputs (AN0-AN3) with AN4-AN7 fed by the knob muxes.
+    //    The microKORG wires pitch bend, mod wheel, battery detector and knobs 1-5 straight to AN0-AN7, so it
+    //    needs its own rest values (see kAdcDefaults); with the MS2000's, the bender boots held fully down (AN0 = 0),
+    //    knob 1 at maximum (AN3) and knobs 2-5 at minimum.
+    //  - Rotary dials (BANK SELECT, EDIT SELECT 1/2 on IC22 outputs 5/4/3): a real dial always has exactly one
+    //    contact closed. All-open is a state the hardware never produces, so start each at position 0.
+    if (ms2kModelK()) { 
+        kAdcDefaults(); for (unsigned col = 3; col <= 5; ++col) setRotaryK(col, 0); 
+    }
+
     // BUG105: the DSP56362 (IC17, KOD-A30412) is the real part - the upstream library plus
     // Motorola's own boot ROM (local file). If the ROM is absent there is NO DSP and the
     // SPI link answers with the pulled-up MISO, which is what an empty socket would do.
